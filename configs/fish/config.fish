@@ -5,6 +5,11 @@ export PATH="$PATH:/Users/devadathan.mb/.docker/bin"
 # Fish behavior
 set -g fish_greeting
 fish_vi_key_bindings
+# Bind ctrl-l to clear screen + scrollback (works in all vi modes).
+# cmd-k in Herdr sends ctrl-l (\f), so this fires for both.
+bind --mode insert \f clear_scrollback
+bind --mode default \f clear_scrollback
+bind --mode visual \f clear_scrollback
 
 # Load custom configuration
 source ~/.config/fish/custom/env.fish

@@ -66,6 +66,36 @@
 
 # SAVE DIALOGS
 
+# KEY EQUIVALENTS (disable cmd+h "Hide" for all apps)
+# macOS routes cmd+h to the "Hide <App>" menu item per app. Setting the
+# global NSUserKeyEquivalents entry for each "Hide <Name>" to an empty
+# string removes the shortcut, freeing cmd+h for per-app use (Herdr, Ghostty, etc.).
+
+- name: Keyboard | Disable cmd+h Hide shortcut for all apps
+  community.general.osx_defaults:
+    domain: NSGlobalDomain
+    key: NSUserKeyEquivalents
+    type: dict
+    value:
+      "Hide Finder": ""
+      "Hide Google Chrome": ""
+      "Hide Safari": ""
+      "Hide Code": ""
+      "Hide Zed": ""
+      "Hide Ghostty": ""
+      "Hide Discord": ""
+      "Hide Telegram": ""
+      "Hide Obsidian": ""
+      "Hide Herdr": ""
+      "Hide Raycast": ""
+      "Hide iTerm2": ""
+      "Hide Claude": ""
+      "Hide ChatGPT": ""
+      "Hide Docker Desktop": ""
+      "Hide Others": ""
+
+# SAVE DIALOGS
+
 - name: Save Dialogs | Always expand save panel by default
   community.general.osx_defaults:
     domain: NSGlobalDomain
