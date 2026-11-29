@@ -20,6 +20,9 @@
     },
     "general": {
       "model": "openai/gpt-6.1-terra#high"
+    },
+    "compaction": {
+      "model": "openai/gpt-6.2-sol"
     }
   },
   "compaction": {
@@ -109,5 +112,21 @@
   "providers": {
     // Detected openai authentication; opencode-quota added this global provider declaration.
     "openai": {}
+  },
+  "mcp": {
+    "servers": {
+      "browse": {
+        "type": "local",
+        "command": [
+          "{env:HOME}/.local/bin/browse",
+          "mcp"
+        ],
+        "cwd": "{env:HOME}",
+        "pool": true,
+        "environment": {
+          "OPENCODE_BROWSER_RUNTIME": "auto-update"
+        }
+      }
+    }
   }
 }

@@ -25,7 +25,7 @@
     "markdown": "rendered",
     "grouping": "none",
     "tps": true,
-    "permissions": "prompt"
+    "permissions": "autoaccept"
   },
   "animations": true,
   "tabs": {
@@ -51,6 +51,8 @@
     "acceleration": true
   },
   "debug": {
-    "devtools": false
+    "devtools": true,
+    "timing": true,
+    "turn_tokens": "verbose"
   }
 }
