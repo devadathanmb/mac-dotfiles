@@ -1,7 +1,7 @@
 {
   "$schema": "https://opencode.ai/config.json",
   "shell": "/opt/homebrew/bin/bash",
-  "model": "openai/gpt-6.1-sol",
+  "model": "openai/gpt-6.2-sol",
   "update": "notify",
   "share": "disabled",
   "tool_output": {
@@ -10,7 +10,7 @@
   },
   "agents": {
     "build": {
-      "model": "openai/gpt-6.1-sol#medium"
+      "model": "openai/gpt-6.2-sol#medium"
     },
     "title": {
       "model": "opencode/big-pickle"
@@ -107,7 +107,6 @@
   // OpenCode Quota: loads the server plugin for slash commands and quota checks.
   "plugins": [
     "@slkiser/opencode-quota@latest"
-    // "@mohak34/opencode-notifier@0.2.8"
   ],
   "providers": {
     // Detected openai authentication; opencode-quota added this global provider declaration.

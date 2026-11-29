@@ -51,7 +51,7 @@
     "acceleration": true
   },
   "debug": {
-    "devtools": true,
+    "devtools": false,
     "timing": true,
     "turn_tokens": "verbose"
   }
