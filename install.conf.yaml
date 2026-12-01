@@ -24,6 +24,11 @@
     ~/.config/zsh: configs/zsh
     ~/.config/ghostty: configs/ghostty
     ~/.config/herdr-app/keys.json: configs/herdr-app/keys.json
+    ~/.config/herdr-app/settings.json: configs/herdr-app/settings.json
+    ~/.config/herdr-app/layouts/mac-dots.json: configs/herdr-app/layouts/mac-dots.json
+    ~/.config/herdr-app/mods/vim-palette/LICENSE: configs/herdr-app/mods/vim-palette/LICENSE
+    ~/.config/herdr-app/mods/vim-palette/main.js: configs/herdr-app/mods/vim-palette/main.js
+    ~/.config/herdr-app/mods/vim-palette/mod.json: configs/herdr-app/mods/vim-palette/mod.json
     ~/.config/kitty: configs/kitty
     ~/.config/atuin: configs/atuin
     ~/.config/pgcli: configs/pgcli

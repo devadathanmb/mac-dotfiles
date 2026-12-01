@@ -1,0 +1,17 @@
+{
+  "zoom": 1,
+  "sounds": {
+    "enabled": true
+  },
+  "font": "Maple Mono NF",
+  "font_size": 16.8,
+  "font_weight": 300,
+  "font_ligatures": true,
+  "terminal_line_height": 1.14,
+  "terminal_cell_width": 0.965,
+  "terminal_scroll_speed": 1,
+  "telemetry": false,
+  "minimum_contrast": 1,
+  "appearance": "dark",
+  "theme": "github-dark-default"
+}
