@@ -257,8 +257,10 @@ export default function (pi: ExtensionAPI) {
           const rightOptions = [0, 1, 2].map(mode => activeLimits.length
             ? limitRows(activeLimits, mode, now) : usageFallback ? [usageFallback] : []);
           const lines = layoutRows(width, leftOptions, secondOptions, rightOptions);
+          const bypass = guardStatus?.enabled === false;
+          if (bypass) lines.push("");
           const status = !guardStatus ? color("warn", "guardrails status unavailable")
-            : !guardStatus.enabled ? color("crit", "▶▶ bypass guardrails on")
+            : bypass ? color("crit", "⏵⏵ bypass guardrails on")
             : !guardStatus.gate ? color("warn", "guardrails on · command gate off") : color("ok", "guardrails on");
           lines.push(truncateToWidth("  " + status + color("dim", "  ctrl+alt+g"), Math.max(0, width), "…"));
           const statuses = [...footerData.getExtensionStatuses().entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, s]) => s.replace(/[\r\n\t]/g, " "));

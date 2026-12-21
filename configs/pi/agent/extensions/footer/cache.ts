@@ -5,6 +5,8 @@ export const CACHE_ENTRY = "footer-cache-v1";
 export const cacheKey = (model: Model) => JSON.stringify([model.provider, model.id, model.baseUrl ?? "", model.api ?? ""]);
 const object = (value: unknown): Record<string, any> => value && typeof value === "object" ? value as Record<string, any> : {};
 const ttl = (value: unknown) => value === "30m" ? 1800 : value === "12h" ? 43200 : undefined;
+const isChatGPTCodex = (model: Model) => model.provider === "openai-codex" && model.api === "openai-codex-responses"
+  && model.baseUrl?.replace(/\/+$/, "") === "https://chatgpt.com/backend-api";
 
 // Inspect only cache markers, never retain prompt text or credentials.
 function markers(value: unknown, field: string): Record<string, any>[] {
@@ -36,19 +38,30 @@ export function cachePolicy(model: Model, payload: unknown): Policy {
         ? "OpenAI in-memory retention: typically 5–10m idle, up to 1h; exact expiry not exposed"
         : "OpenAI retention is model/organization dependent; exact expiry not exposed" };
   }
+  if (isChatGPTCodex(model)) return { description: "Codex did not confirm a cache hit with a 30m TTL; expiry unknown" };
   return { description: "Provider/transport retention unknown; no verified expiry available" };
 }
 
 export class CacheTracker {
   private pending?: CacheRecord;
+  private codex = false;
   observeRequest(model: Model | undefined, payload: unknown, now = Date.now()) {
     this.pending = model ? { ...cachePolicy(model, payload), key: cacheKey(model), startedAt: now, messageTimestamp: 0 } : undefined;
+    this.codex = model !== undefined && isChatGPTCodex(model);
   }
   observeStream(data: unknown) {
-    if (!this.pending?.seconds) return;
+    if (!this.pending) return;
     const event = object(data);
-    const usage = object(object(event.response).usage);
-    const details = object(usage.input_tokens_details);
+    const response = object(event.response);
+    const details = object(object(response.usage).input_tokens_details);
+    if (this.codex) {
+      if (event.type === "response.completed" && details.cached_tokens > 0 && object(response.prompt_cache_options).ttl === "30m") {
+        this.pending.seconds = 1800;
+        this.pending.description = "Codex reported cached tokens and a 30m policy; estimated from request start, not a server expiry timestamp";
+      }
+      return;
+    }
+    if (!this.pending.seconds) return;
     const writes = object(details.cache_write_tokens_details);
     if (writes.ttl_12h_tokens > 0 && writes.ttl_30m_tokens === 0 && details.cached_tokens === 0) {
       this.pending.seconds = 43200;

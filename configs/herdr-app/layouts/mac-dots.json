@@ -82,7 +82,7 @@
             "mod": "tabs"
           },
           "size": {
-            "px": 42
+            "px": 36
           },
           "window_drag": true
         },
@@ -114,8 +114,8 @@
                     "color": "accent"
                   },
                   "radius": 10,
-                  "gap": 8,
-                  "lone": true
+                  "gap": 6,
+                  "lone": false
                 }
               }
             },
@@ -153,8 +153,8 @@
               "hidden": true
             }
           ],
-          "padding": 8,
-          "gap": 8
+          "padding": 4,
+          "gap": 4
         },
         {
           "id": "status",
@@ -173,8 +173,8 @@
   ],
   "background": "canvas",
   "terminal_padding": [
-    14,
-    12
+    5,
+    8
   ],
   "divider": {
     "width": 1,

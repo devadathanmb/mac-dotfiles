@@ -26,9 +26,16 @@
     ~/.config/herdr-app/keys.json: configs/herdr-app/keys.json
     ~/.config/herdr-app/settings.json: configs/herdr-app/settings.json
     ~/.config/herdr-app/layouts/mac-dots.json: configs/herdr-app/layouts/mac-dots.json
+    ~/.config/herdr-app/mods/vim-copy/main.js: configs/herdr-app/mods/vim-copy/main.js
+    ~/.config/herdr-app/mods/vim-copy/mod.json: configs/herdr-app/mods/vim-copy/mod.json
     ~/.config/herdr-app/mods/vim-palette/LICENSE: configs/herdr-app/mods/vim-palette/LICENSE
     ~/.config/herdr-app/mods/vim-palette/main.js: configs/herdr-app/mods/vim-palette/main.js
     ~/.config/herdr-app/mods/vim-palette/mod.json: configs/herdr-app/mods/vim-palette/mod.json
+    ~/.config/herdr-app/mods/vim-picker/LICENSE: configs/herdr-app/mods/vim-picker/LICENSE
+    ~/.config/herdr-app/mods/vim-picker/main.js: configs/herdr-app/mods/vim-picker/main.js
+    ~/.config/herdr-app/mods/vim-picker/mod.json: configs/herdr-app/mods/vim-picker/mod.json
+    ~/.config/herdr-app/themes/github-dark-default.json: configs/herdr-app/themes/github-dark-default.json
+    ~/.config/herdr-core/config.toml: configs/herdr-core/config.toml
     ~/.config/kitty: configs/kitty
     ~/.config/atuin: configs/atuin
     ~/.config/pgcli: configs/pgcli

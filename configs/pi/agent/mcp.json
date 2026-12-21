@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "browse": {
+      "command": "/Users/devadathan.mb/.local/bin/browse",
+      "args": [
+        "mcp"
+      ],
+      "env": {
+        "OPENCODE_BROWSER_RUNTIME": "auto-update"
+      },
+      "cwd": "/Users/devadathan.mb",
+      "description": "Browse and interact with pages in the connected browser"
+    }
+  }
+}

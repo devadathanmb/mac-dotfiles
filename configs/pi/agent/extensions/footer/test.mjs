@@ -178,6 +178,27 @@ assert.equal(cachePolicy(openai, { prompt_cache_options: { mode: "explicit" } })
 assert.equal(cachePolicy({ ...openai, compat: {} }, { prompt_cache_retention: "24h" }).seconds, undefined, "24h is not a guaranteed expiry");
 assert.equal(cachePolicy({ ...openai, baseUrl: "https://proxy.example" }, {}).seconds, undefined);
 
+const codex = { provider: "openai-codex", id: "gpt-6.2-sol", api: "openai-codex-responses", baseUrl: "https://chatgpt.com/backend-api" };
+const codexMessage = { ...message, provider: codex.provider, model: codex.id };
+const codexResponse = (ttl, cachedTokens = 900, type = "response.completed") => ({ type, response: {
+  prompt_cache_retention: "24h", prompt_cache_options: ttl ? { ttl } : undefined,
+  usage: { input_tokens_details: { cached_tokens: cachedTokens } },
+} });
+const codexRecord = (event, model = codex) => {
+  tracker.observeRequest(model, { prompt_cache_key: "private" }, at);
+  tracker.observeStream(event);
+  return tracker.finish(model, codexMessage);
+};
+const confirmed = codexRecord(codexResponse("30m"));
+assert.equal(confirmed.seconds, 1800);
+assert.doesNotMatch(JSON.stringify(confirmed), /private|prompt_cache_key/);
+assert.equal(cacheSummary([{ type: "message", message: codexMessage }, { type: "custom", customType: CACHE_ENTRY, data: confirmed }], codex, at + 60000).state, "~29m");
+assert.equal(codexRecord(codexResponse(undefined)).seconds, undefined, "24h retention alone is not a countdown");
+assert.equal(codexRecord(codexResponse("30m", 0)).seconds, undefined, "no observed cache hit");
+assert.equal(codexRecord(codexResponse("30m", 900, "response.created")).seconds, undefined, "require completed usage");
+assert.equal(codexRecord(codexResponse("12h")).seconds, undefined, "do not infer a 12h read refresh");
+assert.equal(codexRecord(codexResponse("30m"), { ...codex, baseUrl: "https://proxy.example/backend-api" }).seconds, undefined);
+
 tracker.observeRequest(openai, { prompt_cache_options: { ttl: "12h" } }, at);
 tracker.observeStream({ type: "response.completed", response: { usage: { input_tokens_details: { cached_tokens: 0, cache_write_tokens_details: { ttl_12h_tokens: 1000, ttl_30m_tokens: 0 } } } } });
 assert.equal(tracker.finish(openai, { ...message, provider: openai.provider, model: openai.id }).seconds, 43200);

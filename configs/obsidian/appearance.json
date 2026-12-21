@@ -7,5 +7,6 @@
   "accentColor": "#61DAFB",
   "enabledCssSnippets": [
     "vscode-style"
-  ]
+  ],
+  "showRibbon": true
 }

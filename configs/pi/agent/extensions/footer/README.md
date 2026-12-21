@@ -101,6 +101,10 @@ normalized usage likewise contains token counts, not an expiry deadline.
   12h writes and no reads gives a 12h minimum-coverage estimate. Mixed
   prefixes/read-write requests use the conservative 30m window. Explicit-only
   mode without breakpoints does not establish a write lifetime.
+- **ChatGPT Codex, official backend:** a completed response with cached tokens
+  and `prompt_cache_options.ttl: "30m"` starts an estimated 30m countdown.
+  `prompt_cache_retention: "24h"` alone does not establish a countdown. Pi
+  doesn't request a different cache policy or treat either field as a deadline.
 - **Older OpenAI models:** `in_memory` and `24h` are variable-retention
   policies, not precise countdowns. Show `TTL ?` and explain `/cache`:
   in-memory typically 5–10m idle (up to 1h); extended typically ~30m

@@ -25,7 +25,8 @@ const GROUPS = ["Recent", "Tab", "Pane", "Space", "Layout", "Terminal", "Agent",
 // The palette's names for commands: [command, args, group, title, keywords].
 const NAMED = [
   ["tab.new", {}, "Tab", "New tab", "tab agent new task"],
-  ["mod.open", { name: "picker" }, "Tab", "Go to space or tab…", "switch jump find"],
+  ["mod.open", { name: "vim-picker" }, "Tab", "Go to space or tab…", "switch jump find"],
+  ["mod.open", { name: "vim-copy" }, "Terminal", "Vim copy mode", "select yank scrollback"],
   ["tab.rename", {}, "Tab", "Rename tab", "tab"],
   ["tab.close", {}, "Tab", "Close tab", "tab kill"],
   ["tab.next", {}, "Tab", "Next tab", "tab"],
@@ -184,7 +185,7 @@ function entries(mods = []) {
   return all;
 }
 
-// The global key whose action runs the same command and arguments.
+// The global or terminal key whose action runs the same command and arguments.
 function keyOf(e, bound) {
   const [first, ...other] = Object.keys(e.args);
   const value = e.args[first];
@@ -197,7 +198,7 @@ function keyOf(e, bound) {
     if (!e.modArgs || (!other.length && shorthand)) want = `${e.name}:${value}`;
   }
   for (const { section, keys, action } of bound) {
-    if (section !== "global") continue;
+    if (section !== "global" && section !== "terminal") continue;
     if (action === want) return keys;
     if (e.modArgs && action.startsWith("{")) {
       try {

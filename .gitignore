@@ -28,6 +28,7 @@ configs/zed/prompts/
 /configs/pi/agent/auth.json
 /configs/pi/agent/models-store.json
 /configs/pi/agent/sessions/
+/configs/pi/agent/crashes.json
 /configs/pi/agent/*.pre-dotfiles-backup
 /configs/pi/agent/**/*.pre-dotfiles-backup
 /configs/pi/agent/**/auth.json

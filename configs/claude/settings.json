@@ -34,20 +34,21 @@
   "permissions": {
     "allow": [],
     "deny": [
-      "Read(/**/*.pem)",
-      "Read(/**/*.key)",
+      "Read(**/*.pem)",
+      "Read(**/*.key)",
       "Read(~/.aws/**)",
-      "Read(/.aws/**)",
       "Read(~/.ssh/**)",
-      "Read(/.ssh/**)",
-      "Edit(/secrets/**)",
-      "Edit(/**/*.pem)",
-      "Edit(/**/*.key)",
+      "Read(~/.kube/**)",
+      "Read(~/.secrets/**)",
+      "Edit(**/secrets/**)",
+      "Edit(**/*.pem)",
+      "Edit(**/*.key)",
       "Edit(~/.aws/**)",
-      "Edit(/.aws/**)",
       "Edit(~/.ssh/**)",
-      "Edit(/.ssh/**)",
+      "Edit(~/.kube/**)",
+      "Edit(~/.secrets/**)",
       "DesignSync",
+      "RemoteTrigger",
       "PushNotification",
       "ScheduleWakeup",
       "ReportFindings",
@@ -95,10 +96,11 @@
   "effortLevel": "medium",
   "modelSettings": {
     "claude-opus-5-5": {
-      "effortLevel": "medium"
+      "effortLevel": "medium",
+      "autoCompactWindow": 600000
     },
     "claude-sonnet-5-5": {
-      "effortLevel": "high"
+      "effortLevel": "medium"
     }
   },
   "fastModePerSessionOptIn": true,
@@ -114,5 +116,7 @@
   "skipDangerousModePermissionPrompt": true,
   "theme": "dark",
   "verbose": false,
-  "voiceEnabled": false
+  "idleCompaction": false,
+  "voiceEnabled": false,
+  "autoInstallIdeExtension": false
 }

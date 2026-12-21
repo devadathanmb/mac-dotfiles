@@ -1,5 +1,5 @@
 {
-  "lastChangelogVersion": "1.7.0",
+  "lastChangelogVersion": "1.8.0",
   "shellPath": "/opt/homebrew/bin/bash",
   "defaultProvider": "openai",
   "defaultModel": "gpt-6.2-sol",
