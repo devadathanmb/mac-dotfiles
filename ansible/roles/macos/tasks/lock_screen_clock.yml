@@ -1,0 +1,106 @@
+---
+# LOCK SCREEN CLOCK
+# The lock screen and the FileVault screen read shows24HourTime from
+# ClockSettings.plist, not from AppleICUForce24HourTime. loginwindow writes that
+# file only when it is notified that the time format changed, which writing
+# defaults does not do. The FileVault screen reads a copy on the Preboot volume.
+
+- name: Lock Screen | Get user UUID
+  ansible.builtin.command:
+    argv: [dsmemberutil, getuuid, -U, "{{ ansible_facts['user_id'] }}"]
+  register: lock_screen_user_uuid
+  changed_when: false
+  check_mode: false
+
+- name: Lock Screen | Get startup volume details
+  ansible.builtin.shell:
+    cmd: set -o pipefail && diskutil info -plist / | plutil -extract APFSVolumeGroupID raw -
+    executable: /bin/bash
+  register: lock_screen_volume_group
+  changed_when: false
+  check_mode: false
+
+- name: Lock Screen | Set clock settings paths
+  ansible.builtin.set_fact:
+    lock_screen_clock_file: "/var/db/Wallpapers/{{ lock_screen_user_uuid.stdout }}/ClockSettings.plist"
+    lock_screen_preboot_dir: "/System/Volumes/Preboot/{{ lock_screen_volume_group.stdout }}"
+
+- name: Lock Screen | Read clock format
+  ansible.builtin.command:
+    argv: [plutil, -extract, shows24HourTime, raw, "{{ lock_screen_clock_file }}"]
+  register: lock_screen_clock
+  changed_when: false
+  failed_when: lock_screen_clock.rc not in [0, 1]
+  check_mode: false
+
+- name: Lock Screen | Use 24-hour clock
+  when: lock_screen_clock.stdout != 'true'
+  vars:
+    lock_screen_notify_script: >-
+      ObjC.import("Foundation");
+      $.NSDistributedNotificationCenter.defaultCenter.postNotificationNameObjectUserInfoDeliverImmediately(
+      "AppleTimePreferencesChangedNotification", $(), $(), true);
+      delay(1);
+  block:
+    # loginwindow ignores the notification unless the value differs from the one
+    # it last saw, so switch to 12-hour time first.
+    - name: Lock Screen | Switch to 12-hour time temporarily
+      community.general.osx_defaults:
+        domain: NSGlobalDomain
+        key: AppleICUForce24HourTime
+        type: bool
+        value: false
+
+    - name: Lock Screen | Announce 12-hour time
+      ansible.builtin.command:
+        argv: [osascript, -l, JavaScript, -e, "{{ lock_screen_notify_script }}"]
+      changed_when: true
+
+    - name: Lock Screen | Wait for loginwindow to handle 12-hour time
+      ansible.builtin.wait_for:
+        timeout: 4
+      when: not ansible_check_mode
+  always:
+    - name: Lock Screen | Restore 24-hour time
+      community.general.osx_defaults:
+        domain: NSGlobalDomain
+        key: AppleICUForce24HourTime
+        type: bool
+        value: true
+
+    - name: Lock Screen | Announce 24-hour time
+      ansible.builtin.command:
+        argv: [osascript, -l, JavaScript, -e, "{{ lock_screen_notify_script }}"]
+      changed_when: true
+
+    - name: Lock Screen | Wait for loginwindow to save the 24-hour clock
+      ansible.builtin.command:
+        argv: [plutil, -extract, shows24HourTime, raw, "{{ lock_screen_clock_file }}"]
+      register: lock_screen_clock_saved
+      until: lock_screen_clock_saved.stdout == 'true'
+      retries: 10
+      delay: 1
+      changed_when: false
+      when: not ansible_check_mode
+
+- name: Lock Screen | Read clock format on the Preboot volume
+  ansible.builtin.command:
+    argv:
+      [
+        plutil,
+        -extract,
+        shows24HourTime,
+        raw,
+        "{{ lock_screen_preboot_dir }}{{ lock_screen_clock_file }}",
+      ]
+  register: lock_screen_preboot_clock
+  changed_when: false
+  failed_when: lock_screen_preboot_clock.rc not in [0, 1]
+  check_mode: false
+
+- name: Lock Screen | Copy clock settings to the Preboot volume
+  ansible.builtin.command:
+    argv: [diskutil, apfs, updatePreboot, /]
+  become: true
+  changed_when: true
+  when: lock_screen_preboot_clock.stdout != 'true'

@@ -126,7 +126,7 @@
     value: true
   notify: Restart SystemUIServer
 
-- name: System UI | Use 24-hour time format on login and lock screen
+- name: System UI | Use 24-hour time format in system-wide preferences
   community.general.osx_defaults:
     domain: /Library/Preferences/.GlobalPreferences
     key: AppleICUForce24HourTime

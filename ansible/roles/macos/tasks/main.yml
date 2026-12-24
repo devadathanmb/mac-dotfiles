@@ -37,6 +37,9 @@
     - name: Include system UI settings
       ansible.builtin.import_tasks: mac/system_ui.yml
 
+    - name: Include lock screen clock settings
+      ansible.builtin.import_tasks: lock_screen_clock.yml
+
     - name: Include terminal settings
       ansible.builtin.import_tasks: mac/terminal.yml
 
