@@ -1,11 +1,12 @@
 {
-  "lastChangelogVersion": "1.8.0",
+  "lastChangelogVersion": "1.11.0",
   "shellPath": "/opt/homebrew/bin/bash",
   "defaultProvider": "openai",
   "defaultModel": "gpt-6.2-sol",
   "defaultTools": [
     "+codemode"
   ],
+  "theme": "opencode-black",
   "showHardwareCursor": true,
   "editorPaddingX": 1,
   "outputPad": 1,
