@@ -84,15 +84,12 @@ untracked content. Omit session discussion and changes outside that scope.
 Describe the final state exactly. Do not describe a new file as merged from
 another file or claim that a symbol was removed unless the diff shows it.
 
-### 3. Confirm
+### 3. Commit
 
-For a commit request, show the exact proposed message and wait for explicit
-confirmation. Apply requested edits before committing. If the user requested
-only a message, return it and stop.
+If the user requested only a message, return it and stop. Otherwise commit
+without asking for approval of the message.
 
-### 4. Commit
-
-Write the approved message to a temporary file, store its path in
+Write the message to a temporary file, store its path in
 `commit_message_file`, and pass it with `-F`. Never place a multiline message
 in command substitution or an inline shell argument because quoting is
 unreliable.
