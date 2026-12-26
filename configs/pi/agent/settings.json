@@ -7,7 +7,7 @@
   "defaultTools": [
     "+codemode"
   ],
-  "theme": "claude-code",
+  "theme": "opencode-black",
   "showHardwareCursor": true,
   "editorPaddingX": 1,
   "outputPad": 1,
@@ -19,6 +19,20 @@
   "fullscreenScrollbar": "always",
   "fullscreenExitOutput": "resume-hint",
   "enableAnalytics": false,
+  "notices": {
+    "cacheMisses": true,
+    "compactionCosts": true
+  },
+  "terminal": {
+    "showTerminalProgress": true
+  },
+  "compaction": {
+    "modelOverrides": {
+      "openai-codex/gpt-6.2-sol": {
+        "reserveTokens": 228000
+      }
+    }
+  },
   "extensions": [
     "-builtin:llama.cpp"
   ],
