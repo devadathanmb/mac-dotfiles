@@ -56,6 +56,19 @@ repos:
         language: script
         files: (^|/)(\.zshrc|.*\.zsh)$
 
+      - id: format-pi-extensions
+        name: Format Pi extensions with Prettier
+        entry: prettier --write
+        language: system
+        files: ^configs/pi/.*\.ts$
+
+      - id: check-pi-extensions
+        name: Type-check and test Pi extensions
+        entry: configs/pi/scripts/check.sh
+        language: script
+        pass_filenames: false
+        files: ^configs/pi/(agent/extensions/.*\.ts|scripts/check\.sh|tsconfig\.json)$
+
       - id: ansible-validation
         name: Validate Ansible changes
         entry: tools/git-hooks/validate-ansible.sh

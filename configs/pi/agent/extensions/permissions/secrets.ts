@@ -10,7 +10,8 @@ const SECRET_FILES = [".pi/agent/auth.json", ".pi/agent/mcp-auth.json"];
 const KEY_FILE = /[^/]\.(?:key|pem)$/i;
 
 /** Programs whose arguments and stdin are code, so any mention counts as access. */
-const INTERPRETER = /^(?:(?:ba|da|fi|k|z)?sh|eval|(?:agent-)?python[\d.]*|node|bun|deno|ruby|perl|php|lua|osascript)$/;
+const INTERPRETER =
+  /^(?:(?:ba|da|fi|k|z)?sh|eval|(?:agent-)?python[\d.]*|node|bun|deno|ruby|perl|php|lua|osascript)$/;
 const MENTION = /(?<![\w.-])\.(?:aws|kube|secrets|ssh)(?![\w-])|pi\/agent\/(?:mcp-)?auth\.json/i;
 
 type Secret = { path: string; directory: boolean };
@@ -29,14 +30,21 @@ const withRealPath = (path: string) => [...new Set([path, realPath(path)])];
 
 function secrets(home: string): Secret[] {
   const list = (paths: string[], directory: boolean) =>
-    paths.flatMap((path) => withRealPath(join(home, path)).map((form) => ({ path: form, directory })));
+    paths.flatMap((path) =>
+      withRealPath(join(home, path)).map((form) => ({ path: form, directory })),
+    );
   return [...list(SECRET_DIRECTORIES, true), ...list(SECRET_FILES, false)];
 }
 
 function segmentMatches(pattern: string, segment: string): boolean {
   if (segment.startsWith(".") && !/^[.[]/.test(pattern)) return false;
-  const source = pattern.replace(/\[!/g, "[^").replace(/[.+^$(){}|\\]/g, (char, index: number) =>
-    char === "^" && pattern[index - 1] === "[" ? char : "\\" + char).replaceAll("*", ".*").replaceAll("?", ".");
+  const source = pattern
+    .replace(/\[!/g, "[^")
+    .replace(/[.+^$(){}|\\]/g, (char, index: number) =>
+      char === "^" && pattern[index - 1] === "[" ? char : "\\" + char,
+    )
+    .replaceAll("*", ".*")
+    .replaceAll("?", ".");
   try {
     return new RegExp("^" + source + "$", "i").test(segment);
   } catch {
@@ -48,11 +56,17 @@ function segmentMatches(pattern: string, segment: string): boolean {
 function reaches(path: string, secret: Secret, glob: boolean): boolean {
   const segments = path.split("/");
   const target = secret.path.split("/");
-  if (glob && segments.includes("**")) return target.join("/").startsWith(segments.slice(0, segments.indexOf("**")).join("/") + "/");
-  if (secret.directory ? segments.length < target.length : segments.length !== target.length) return false;
+  if (glob && segments.includes("**"))
+    return target.join("/").startsWith(segments.slice(0, segments.indexOf("**")).join("/") + "/");
+  if (secret.directory ? segments.length < target.length : segments.length !== target.length)
+    return false;
   // macOS volumes are case-insensitive by default.
-  return target.every((segment, index) =>
-    glob ? segmentMatches(segments[index], segment) : segments[index].toLowerCase() === segment.toLowerCase());
+  return target.every((segment, index) => {
+    const candidate = segments[index]!;
+    return glob
+      ? segmentMatches(candidate, segment)
+      : candidate.toLowerCase() === segment.toLowerCase();
+  });
 }
 
 function isSecret(path: string, glob: boolean, home: string): boolean {
@@ -64,13 +78,16 @@ function isSecret(path: string, glob: boolean, home: string): boolean {
 function expandBraces(text: string): string[] {
   const match = /^(.*?)(?<!\$)\{([^{}]*,[^{}]*)\}(.*)$/s.exec(text);
   if (!match) return [text];
-  return match[2].split(",").flatMap((option) => expandBraces(match[1] + option + match[3]));
+  const [, before, options, after] = match;
+  return options!.split(",").flatMap((option) => expandBraces(before + option + after));
 }
 
 /** Paths a word may name: "x", "--flag=x", "NAME=x" and curl's "@x" all name x. */
 function pathsIn(word: Word, directories: string[], home: string): string[] {
   return (word.glob ? expandBraces(word.text) : [word.text]).flatMap((text) => {
-    const value = text.replace(/^(?:-{0,2}[\w.-]+=)?@?/, "").replace(/(?<!\\)\$(?:HOME\b|\{HOME\})/g, () => home);
+    const value = text
+      .replace(/^(?:-{0,2}[\w.-]+=)?@?/, "")
+      .replace(/(?<!\\)\$(?:HOME\b|\{HOME\})/g, () => home);
     return value ? directories.map((directory) => resolve(directory, value)) : [];
   });
 }
@@ -85,7 +102,9 @@ function secretInWords(commands: Command[], cwd: string, home: string): string |
       }
     }
     if (command.words.some(({ text }) => INTERPRETER.test(basename(text)))) {
-      const mention = MENTION.exec([...command.words.map(({ text }) => text), ...command.heredocs].join("\n"));
+      const mention = MENTION.exec(
+        [...command.words.map(({ text }) => text), ...command.heredocs].join("\n"),
+      );
       if (mention) return mention[0];
     }
     const program = programOf(command);
@@ -110,6 +129,8 @@ export function secretInCommand(source: string, cwd: string, home = homedir()): 
 
 /** The given path if a file tool would reach a secret through it. */
 export function secretInPath(path: string, cwd: string, home = homedir()): string | undefined {
-  const plain = path.startsWith("file://") ? fileURLToPath(path) : path.replace(/^~(?=\/|$)/, () => home);
+  const plain = path.startsWith("file://")
+    ? fileURLToPath(path)
+    : path.replace(/^~(?=\/|$)/, () => home);
   return isSecret(resolve(cwd, plain), false, home) ? path : undefined;
 }

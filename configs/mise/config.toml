@@ -30,6 +30,8 @@ shfmt = "latest"
 swiftformat = "latest"
 swiftlint = "latest"
 yamllint = "latest"
+# Type-checks the Pi extensions in configs/pi.
+"npm:typescript" = "latest"
 
 # AI coding CLIs. The npm backend installs each package into its own tool
 # directory, so the commands resolve regardless of which Node version a project

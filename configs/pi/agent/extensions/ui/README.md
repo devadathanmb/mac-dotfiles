@@ -12,4 +12,4 @@ Rendering goes through `pi.registerToolRenderer()`, so tools run exactly as Pi s
 To restyle a tool, add a presenter to `tools.ts`. Tools without one, such as MCP tools,
 keep their own renderer inside the same frame.
 
-Run the tests with `configs/pi/scripts/test.sh`.
+`configs/pi/scripts/check.sh` type-checks and tests the extension.

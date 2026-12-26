@@ -9,8 +9,14 @@ function riskOf(command: Command): string | undefined {
   const { name, args } = program;
   if (RISKY_PROGRAMS.has(name) || name.startsWith("mkfs")) return name;
   const flags = args.map(({ text }) => text).filter((text) => text.startsWith("-"));
-  if (name === "rm" && flags.some((flag) => /^-\w*[rRf]|^--(?:force|recursive)$/.test(flag))) return "rm -rf";
-  if (name === "git" && args.some(({ text }) => text === "push") && flags.some((flag) => /^(?:-\w*f|--force)/.test(flag))) return "git push --force";
+  if (name === "rm" && flags.some((flag) => /^-\w*[rRf]|^--(?:force|recursive)$/.test(flag)))
+    return "rm -rf";
+  if (
+    name === "git" &&
+    args.some(({ text }) => text === "push") &&
+    flags.some((flag) => /^(?:-\w*f|--force)/.test(flag))
+  )
+    return "git push --force";
   return undefined;
 }
 

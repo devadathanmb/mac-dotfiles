@@ -2,7 +2,9 @@ import { type ExtensionAPI, keyText, type Theme, VERSION } from "@earendil-works
 import { Lines } from "./components.ts";
 
 function headerLines(theme: Theme): string[] {
-  const hints = ["/ commands", "! shell", "@ files", `${keyText("app.tools.expand")} expand`].join(" · ");
+  const hints = ["/ commands", "! shell", "@ files", `${keyText("app.tools.expand")} expand`].join(
+    " · ",
+  );
   return [
     "",
     ` ${theme.fg("accent", "▀▀█")}   ${theme.bold("Pi")} ${theme.fg("dim", `v${VERSION}`)}`,

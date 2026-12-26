@@ -33,7 +33,7 @@ class Parser {
   /** Heredoc bodies are text, except for the substitutions inside them. */
   parseHeredocBody(): Command[] {
     while (this.position < this.source.length) {
-      const char = this.source[this.position];
+      const char = this.source.charAt(this.position);
       if (char === "\\") this.position += 2;
       else if (char === "$") this.parseExpansion(true);
       else if (char === "\x60") this.parseBackticks();
@@ -44,7 +44,7 @@ class Parser {
 
   private parseList(nested: boolean): void {
     while (this.position < this.source.length) {
-      const char = this.source[this.position];
+      const char = this.source.charAt(this.position);
       const rest = this.source.slice(this.position, this.position + 3);
       if (char === ")") {
         this.position++;
@@ -91,7 +91,7 @@ class Parser {
 
   private parseWordPart(char: string): void {
     if (char === "\\") {
-      const next = this.source[this.position + 1] ?? "";
+      const next = this.source.charAt(this.position + 1);
       this.position += 2;
       if (next !== "\n") this.append(literal(next));
     } else if (char === "'") {
@@ -103,7 +103,10 @@ class Parser {
     else {
       this.position++;
       const startsPath = !this.word || this.word.text.endsWith("=");
-      const isHome = char === "~" && startsPath && /^(?:[/\s;&|)]|$)/.test(this.source.slice(this.position, this.position + 1));
+      const isHome =
+        char === "~" &&
+        startsPath &&
+        /^(?:[/\s;&|)]|$)/.test(this.source.slice(this.position, this.position + 1));
       this.append(isHome ? "$HOME" : char, { glob: "*?[{".includes(char) });
     }
   }
@@ -118,15 +121,15 @@ class Parser {
     this.position++;
     this.append("", { quoted: true });
     while (this.position < this.source.length) {
-      const char = this.source[this.position];
+      const char = this.source.charAt(this.position);
       if (char === '"') {
         this.position++;
         return;
       }
       if (char === "$") this.parseExpansion(true);
       else if (char === "\x60") this.parseBackticks();
-      else if (char === "\\" && /[$\x60"\\\n]/.test(this.source[this.position + 1] ?? "")) {
-        const next = this.source[this.position + 1];
+      else if (char === "\\" && /[$\x60"\\\n]/.test(this.source.charAt(this.position + 1))) {
+        const next = this.source.charAt(this.position + 1);
         this.position += 2;
         if (next !== "\n") this.append(literal(next));
       } else {
@@ -138,7 +141,7 @@ class Parser {
   }
 
   private parseExpansion(inQuotes: boolean): void {
-    const next = this.source[this.position + 1];
+    const next = this.source.charAt(this.position + 1);
     // Arithmetic is not a script: its "<<" would read as a heredoc.
     const arithmetic = /^\$\(\([^()]*\)\)/.exec(this.source.slice(this.position));
     if (arithmetic) {
@@ -177,7 +180,7 @@ class Parser {
   private parseBackticks(): void {
     const match = /^\x60((?:\\[^]|[^\\\x60])*)\x60/.exec(this.source.slice(this.position));
     if (!match) throw new SyntaxError("Unterminated backtick");
-    this.commands.push(...parseShell(match[1].replace(/\\([$\x60\\])/g, "$1")));
+    this.commands.push(...parseShell(match[1]!.replace(/\\([$\x60\\])/g, "$1")));
     this.position += match[0].length;
     this.append("$()");
   }
@@ -209,7 +212,12 @@ class Parser {
     if (!this.word) return;
     if (this.heredocOperator) {
       const { text: delimiter, quoted } = this.word;
-      this.pendingHeredocs.push({ delimiter, expands: !quoted, ...this.heredocOperator, command: this.command });
+      this.pendingHeredocs.push({
+        delimiter,
+        expands: !quoted,
+        ...this.heredocOperator,
+        command: this.command,
+      });
       this.heredocOperator = undefined;
     } else this.command.words.push(this.word);
     this.word = undefined;
@@ -227,11 +235,29 @@ export function parseShell(source: string): Command[] {
   return new Parser(source).parseScript();
 }
 
-const PREFIXES = new Set(["!", "{", "command", "do", "elif", "else", "env", "exec", "if", "nohup", "then", "time", "until", "while", "xargs"]);
+const PREFIXES = new Set([
+  "!",
+  "{",
+  "command",
+  "do",
+  "elif",
+  "else",
+  "env",
+  "exec",
+  "if",
+  "nohup",
+  "then",
+  "time",
+  "until",
+  "while",
+  "xargs",
+]);
 
 /** The program a command runs and its arguments, ignoring assignments and wrappers. */
 export function programOf({ words }: Command): { name: string; args: Word[] } | undefined {
-  const index = words.findIndex(({ text }) => !PREFIXES.has(text) && !/^(?:-|\d+$|\w+=)/.test(text));
-  if (index < 0) return undefined;
-  return { name: words[index].text.split("/").at(-1)!, args: words.slice(index + 1) };
+  const start = words.findIndex(
+    ({ text }) => !PREFIXES.has(text) && !/^(?:-|\d+$|\w+=)/.test(text),
+  );
+  const [program, ...args] = start < 0 ? [] : words.slice(start);
+  return program && { name: program.text.split("/").at(-1)!, args };
 }

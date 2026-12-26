@@ -19,4 +19,4 @@ This stops an agent from reading secrets by accident. It is not a sandbox: a
 script file, a recursive search of a parent folder, or a program that loads its
 own credentials is not inspected. Commands you type with `!` are not checked.
 
-Run the tests with `configs/pi/scripts/test.sh`.
+`configs/pi/scripts/check.sh` type-checks and tests the extension.

@@ -1,4 +1,9 @@
-import { type Component, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import {
+  type Component,
+  truncateToWidth,
+  visibleWidth,
+  wrapTextWithAnsi,
+} from "@earendil-works/pi-tui";
 
 /** Draws a component behind a marker and aligns its other lines under the first. */
 export class Marked implements Component {
@@ -17,7 +22,12 @@ export class Marked implements Component {
     // Pi skips redrawing a row that returns the same array.
     if (this.cache?.source === source) return this.cache.lines;
     const first = source.findIndex((line) => visibleWidth(line.trim()) > 0);
-    const lines = first < 0 ? [] : source.slice(first).map((line, index) => (index ? " ".repeat(indent) : this.marker) + line);
+    const lines =
+      first < 0
+        ? []
+        : source
+            .slice(first)
+            .map((line, index) => (index ? " ".repeat(indent) : this.marker) + line);
     this.cache = { source, lines };
     return lines;
   }
