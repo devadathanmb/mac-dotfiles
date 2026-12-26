@@ -1,0 +1,15 @@
+# UI
+
+Compact, Claude Code-style presentation for Pi.
+
+- **Tool rows** (`rows.ts`, `tools.ts`): one `● Title(detail)` line with the result under `⎿`.
+  Output is cut to a short preview; `Ctrl+O` or a click expands it. Diffs are always shown.
+  The dot is gray while a call runs, green on success, and red on failure. Calls over a second show their time.
+- **Header** (`header.ts`): version and the main keys.
+- **Working indicator** (`working.ts`): a pulsing glyph and the elapsed time of the run.
+
+Rendering goes through `pi.registerToolRenderer()`, so tools run exactly as Pi ships them.
+To restyle a tool, add a presenter to `tools.ts`. Tools without one, such as MCP tools,
+keep their own renderer inside the same frame.
+
+Run the tests with `configs/pi/scripts/test.sh`.
