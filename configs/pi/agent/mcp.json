@@ -1,14 +1,15 @@
 {
+  "$schema": "https://pi.dev/schemas/mcp.schema.json",
   "mcpServers": {
     "browse": {
-      "command": "/Users/devadathan.mb/.local/bin/browse",
+      "command": "~/.local/bin/browse",
       "args": [
         "mcp"
       ],
       "env": {
         "OPENCODE_BROWSER_RUNTIME": "auto-update"
       },
-      "cwd": "/Users/devadathan.mb",
+      "cwd": "~",
       "description": "Browse and interact with pages in the connected browser"
     }
   }
