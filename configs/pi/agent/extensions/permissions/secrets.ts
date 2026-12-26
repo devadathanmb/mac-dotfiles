@@ -6,13 +6,25 @@ import { type Command, parseShell, programOf, type Word } from "./shell.ts";
 
 // Keep these in step with permissions.deny in configs/claude/settings.json.
 const SECRET_DIRECTORIES = [".aws", ".kube", ".secrets", ".ssh"];
-const SECRET_FILES = [".pi/agent/auth.json", ".pi/agent/mcp-auth.json"];
+const SECRET_FILES = [
+  ".codex/auth.json",
+  ".config/gh/hosts.yml",
+  ".netrc",
+  ".npmrc",
+  ".pi/agent/auth.json",
+  ".pi/agent/mcp-auth.json",
+];
 const KEY_FILE = /[^/]\.(?:key|pem)$/i;
+const ENV_FILE = /^\.env(?!\.(?:dist|example|sample|template)$)(?:\.[\w.-]+)?$/i;
+
+/** Programs that use or describe a .env file without printing it. */
+const ENV_READERS = new Set([".", "[", "[[", "ls", "source", "stat", "test"]);
 
 /** Programs whose arguments and stdin are code, so any mention counts as access. */
 const INTERPRETER =
   /^(?:(?:ba|da|fi|k|z)?sh|eval|(?:agent-)?python[\d.]*|node|bun|deno|ruby|perl|php|lua|osascript)$/;
-const MENTION = /(?<![\w.-])\.(?:aws|kube|secrets|ssh)(?![\w-])|pi\/agent\/(?:mcp-)?auth\.json/i;
+const MENTION =
+  /(?<![\w.-])\.(?:aws|kube|netrc|secrets|ssh)(?![\w-])|(?:pi\/agent\/(?:mcp-)?|\.codex\/)auth\.json|gh\/hosts\.yml/i;
 
 type Secret = { path: string; directory: boolean };
 
@@ -75,6 +87,24 @@ function isSecret(path: string, glob: boolean, home: string): boolean {
   return secrets(home).some((secret) => forms.some((form) => reaches(form, secret, glob)));
 }
 
+/** Whether a path names an existing .env file, which holds a project's credentials. */
+function isEnvFile(path: string, glob: boolean): boolean {
+  const name = basename(path);
+  return glob
+    ? segmentMatches(name, ".env") && existsSync(join(dirname(path), ".env"))
+    : ENV_FILE.test(name) && existsSync(path);
+}
+
+/** Whether a command only loads the .env file a word names, as in "source .env" and "--env-file .env". */
+function loadsEnvFile(command: Command, index: number): boolean {
+  const { words } = command;
+  return (
+    ENV_READERS.has(programOf(command)?.name ?? "") ||
+    words[index]!.text.startsWith("--env-file=") ||
+    words[index - 1]?.text === "--env-file"
+  );
+}
+
 function expandBraces(text: string): string[] {
   const match = /^(.*?)(?<!\$)\{([^{}]*,[^{}]*)\}(.*)$/s.exec(text);
   if (!match) return [text];
@@ -96,10 +126,13 @@ function secretInWords(commands: Command[], cwd: string, home: string): string |
   // A path may be relative to any directory the script has changed into.
   const directories = [cwd];
   for (const command of commands) {
-    for (const word of command.words) {
-      if (pathsIn(word, directories, home).some((path) => isSecret(path, word.glob, home))) {
-        return word.text.replaceAll("\\$", "$");
-      }
+    for (const [index, word] of command.words.entries()) {
+      const reachesSecret = pathsIn(word, directories, home).some(
+        (path) =>
+          isSecret(path, word.glob, home) ||
+          (isEnvFile(path, word.glob) && !loadsEnvFile(command, index)),
+      );
+      if (reachesSecret) return word.text.replaceAll("\\$", "$");
     }
     if (command.words.some(({ text }) => INTERPRETER.test(basename(text)))) {
       const mention = MENTION.exec(
@@ -132,5 +165,6 @@ export function secretInPath(path: string, cwd: string, home = homedir()): strin
   const plain = path.startsWith("file://")
     ? fileURLToPath(path)
     : path.replace(/^~(?=\/|$)/, () => home);
-  return isSecret(resolve(cwd, plain), false, home) ? path : undefined;
+  const absolute = resolve(cwd, plain);
+  return isSecret(absolute, false, home) || isEnvFile(absolute, false) ? path : undefined;
 }

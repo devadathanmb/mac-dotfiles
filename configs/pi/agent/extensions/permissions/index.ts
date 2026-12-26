@@ -1,5 +1,5 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { riskInCommand } from "./risks.ts";
+import { risksInCommand } from "./risks.ts";
 import { secretInCommand, secretInPath } from "./secrets.ts";
 
 type Mode = "ask" | "bypass";
@@ -61,8 +61,9 @@ export default function (pi: ExtensionAPI) {
 
     if (event.toolName !== "bash" || currentMode() === "bypass") return;
     const command = String(input.command ?? "");
-    const risk = riskInCommand(command);
-    if (!risk || allowedRisks.has(risk)) return;
+    const risks = risksInCommand(command).filter((risk) => !allowedRisks.has(risk));
+    if (!risks.length) return;
+    const risk = risks.join(" and ");
     if (!ctx.hasUI)
       return {
         block: true,
@@ -74,7 +75,7 @@ export default function (pi: ExtensionAPI) {
       [ALLOW_ONCE, ALLOW_SESSION, DENY],
       { blockedKind: "permission" },
     );
-    if (choice === ALLOW_SESSION) allowedRisks.add(risk);
+    if (choice === ALLOW_SESSION) for (const name of risks) allowedRisks.add(name);
     if (choice !== ALLOW_ONCE && choice !== ALLOW_SESSION)
       return { block: true, reason: `The user denied ${risk}.` };
   });

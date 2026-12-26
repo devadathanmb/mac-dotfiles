@@ -1,10 +1,15 @@
 /** One shell word after quote removal. Literal dollar signs are kept as "\$". */
 export type Word = { text: string; quoted: boolean; glob: boolean };
-export type Command = { words: Word[]; heredocs: string[] };
+export type Command = {
+  words: Word[];
+  heredocs: string[];
+  /** Whether output is redirected to a file. */
+  writes: boolean;
+};
 
 type Heredoc = { delimiter: string; expands: boolean; stripTabs: boolean; command: Command };
 
-const newCommand = (): Command => ({ words: [], heredocs: [] });
+const newCommand = (): Command => ({ words: [], heredocs: [], writes: false });
 const literal = (text: string) => text.replaceAll("$", "\\$");
 
 /**
@@ -19,6 +24,7 @@ class Parser {
   private command = newCommand();
   private word: Word | undefined;
   private heredocOperator: { stripTabs: boolean } | undefined;
+  private outputOperator: string | undefined;
   private pendingHeredocs: Heredoc[] = [];
 
   constructor(source: string) {
@@ -58,6 +64,8 @@ class Parser {
         this.position++;
         this.endCommand();
         this.readHeredocs();
+      } else if (rest.startsWith("&>")) {
+        this.position++;
       } else if (";&|".includes(char)) {
         this.position++;
         this.endCommand();
@@ -82,11 +90,10 @@ class Parser {
 
   private parseRedirect(rest: string): void {
     this.endWord();
-    if (rest === "<<<") this.position += 3;
-    else if (rest.startsWith("<<")) {
-      this.heredocOperator = { stripTabs: rest === "<<-" };
-      this.position += this.heredocOperator.stripTabs ? 3 : 2;
-    } else this.position += rest[1] === "&" ? 2 : 1;
+    const operator = /^(?:<<<|<<-?|<>|[<>]&|>>|>\||[<>])/.exec(rest)![0];
+    this.position += operator.length;
+    if (/^<<-?$/.test(operator)) this.heredocOperator = { stripTabs: operator === "<<-" };
+    else if (operator.includes(">")) this.outputOperator = operator;
   }
 
   private parseWordPart(char: string): void {
@@ -168,19 +175,20 @@ class Parser {
   }
 
   private parseSubstitution(): void {
-    const { command, word, heredocOperator } = this;
+    const { command, word, heredocOperator, outputOperator } = this;
     this.command = newCommand();
     this.word = undefined;
     this.heredocOperator = undefined;
+    this.outputOperator = undefined;
     this.parseList(true);
-    Object.assign(this, { command, word, heredocOperator });
+    Object.assign(this, { command, word, heredocOperator, outputOperator });
     this.append("$()");
   }
 
   private parseBackticks(): void {
     const match = /^\x60((?:\\[^]|[^\\\x60])*)\x60/.exec(this.source.slice(this.position));
     if (!match) throw new SyntaxError("Unterminated backtick");
-    this.commands.push(...parseShell(match[1]!.replace(/\\([$\x60\\])/g, "$1")));
+    this.commands.push(...new Parser(match[1]!.replace(/\\([$\x60\\])/g, "$1")).parseScript());
     this.position += match[0].length;
     this.append("$()");
   }
@@ -219,7 +227,11 @@ class Parser {
         command: this.command,
       });
       this.heredocOperator = undefined;
-    } else this.command.words.push(this.word);
+    } else {
+      if (this.outputOperator) this.command.writes ||= !isDiscarded(this.word, this.outputOperator);
+      this.outputOperator = undefined;
+      this.command.words.push(this.word);
+    }
     this.word = undefined;
   }
 
@@ -230,14 +242,42 @@ class Parser {
   }
 }
 
-/** Throws a SyntaxError when quotes or substitutions are unterminated. */
+/** Whether redirected output goes to another stream or nowhere, as in "2>&1" and ">/dev/null". */
+const isDiscarded = ({ text }: Word, operator: string) =>
+  /^\/dev\/(?:null|stdout|stderr|tty|fd\/\d+)$/.test(text) ||
+  (operator === ">&" && /^(?:\d+-?|-)$/.test(text));
+
+const SHELL = /^(?:ba|da|fi|k|z)?sh$/;
+
+/** The script a command hands to another shell, as in "bash -c '…'", eval and "sh <<EOF". */
+function nestedScript(command: Command): string | undefined {
+  const program = programOf(command);
+  if (!program) return undefined;
+  const args = program.args.map(({ text }) => text.replaceAll("\\$", "$"));
+  if (program.name === "eval") return args.join(" ");
+  if (!SHELL.test(program.name)) return undefined;
+  const flag = args.findIndex((arg) => /^-\w*c$/.test(arg));
+  return flag < 0 ? command.heredocs.join("\n") : args[flag + 1];
+}
+
+/**
+ * The simple commands in a script, each followed by those of the script it hands to another shell.
+ * Throws a SyntaxError when quotes or substitutions are unterminated.
+ */
 export function parseShell(source: string): Command[] {
-  return new Parser(source).parseScript();
+  return new Parser(source).parseScript().flatMap((command) => {
+    const script = nestedScript(command);
+    return script ? [command, ...parseShell(script)] : [command];
+  });
 }
 
 const PREFIXES = new Set([
   "!",
+  "%",
   "{",
+  "{}",
+  "builtin",
+  "caffeinate",
   "command",
   "do",
   "elif",
@@ -245,19 +285,24 @@ const PREFIXES = new Set([
   "env",
   "exec",
   "if",
+  "nice",
   "nohup",
+  "setsid",
+  "stdbuf",
   "then",
   "time",
+  "timeout",
   "until",
   "while",
   "xargs",
 ]);
 
+/** Options, assignments, and the durations and signals that wrappers such as timeout take. */
+const PREFIX_ARGUMENT = /^(?:-|\w+=|\d+(?:\.\d+)?[smhd]?$|(?:SIG)?(?:HUP|INT|KILL|TERM)$)/;
+
 /** The program a command runs and its arguments, ignoring assignments and wrappers. */
 export function programOf({ words }: Command): { name: string; args: Word[] } | undefined {
-  const start = words.findIndex(
-    ({ text }) => !PREFIXES.has(text) && !/^(?:-|\d+$|\w+=)/.test(text),
-  );
+  const start = words.findIndex(({ text }) => !PREFIXES.has(text) && !PREFIX_ARGUMENT.test(text));
   const [program, ...args] = start < 0 ? [] : words.slice(start);
   return program && { name: program.text.split("/").at(-1)!, args };
 }

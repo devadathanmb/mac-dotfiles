@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { riskInCommand } from "./risks.ts";
+import { risksInCommand } from "./risks.ts";
 import { secretInCommand, secretInPath } from "./secrets.ts";
 import { parseShell } from "./shell.ts";
 
@@ -16,6 +16,8 @@ for (const directory of [agent, join(home, ".pi"), join(home, ".ssh")])
 symlinkSync(agent, join(home, ".pi/agent"));
 symlinkSync(join(home, ".ssh"), join(cwd, "innocent"));
 writeFileSync(join(cwd, "server.pem"), "");
+writeFileSync(join(cwd, ".env"), "");
+writeFileSync(join(cwd, ".env.local"), "");
 
 const blocked: string[] = [
   "x=$((1<<2))\ncat ~/.ssh/nope",
@@ -58,6 +60,15 @@ const blocked: string[] = [
   "cat ~/**/id",
   "cat innocent/id",
   "cat server.pem",
+  "cat ~/.codex/auth.json",
+  "cat ~/.config/gh/hosts.yml",
+  "cat ~/.npmrc",
+  "cat .env",
+  "cat .env*",
+  "grep KEY .env.local",
+  "cp .env /tmp/x",
+  "bash -c 'cat .env'",
+  "timeout 5 cat .env",
 ];
 const allowed: string[] = [
   'git commit -m "docs: explain ~/.ssh/config setup"',
@@ -66,6 +77,13 @@ const allowed: string[] = [
   "cat README.md",
   "jq .key package.json",
   "cat .env.example",
+  "cat missing/.env",
+  "set -a; source .env; set +a; npm test",
+  "node --env-file=.env app.js",
+  "docker run --env-file .env app",
+  "ls -la .env",
+  "node -e 'console.log(process.env.HOME)'",
+  "cat .npmrc",
   "git log --oneline -5",
   "cat > notes.md <<'EOF'\nPut it in ~/.aws/credentials\nEOF",
   "ls ~/.config",
@@ -106,29 +124,87 @@ test("file tools", () => {
     "file://" + home + "/.ssh/id",
     "~/.pi/agent/auth.json",
     "server.pem",
+    ".env",
   ]) {
     assert.ok(secretInPath(path, cwd, home), path);
   }
-  for (const path of ["README.md", "~/.pi/agent/settings.json", "~/.sshrc", "missing.pem", "."]) {
+  for (const path of [
+    "README.md",
+    "~/.pi/agent/settings.json",
+    "~/.sshrc",
+    "missing.pem",
+    ".env.example",
+    ".",
+  ]) {
     assert.equal(secretInPath(path, cwd, home), undefined, path);
   }
 });
 
 test("ask mode names the risk", () => {
-  const cases: [string, string | undefined][] = [
+  const cases: [string, ...string[]][] = [
     ["rm -rf build", "rm -rf"],
     ["cd x && rm -r y", "rm -rf"],
-    ["rm notes.md", undefined],
-    ["echo 'rm -rf /'", undefined],
+    ["rm notes.md"],
+    ["echo 'rm -rf /'"],
     ["AWS_PROFILE=x aws s3 ls", "aws"],
     ["/usr/bin/sudo ls", "sudo"],
     ["fd -0 | xargs -0 rm -f", "rm -rf"],
     ["x=$(sudo id)", "sudo"],
     ["git push --force-with-lease", "git push --force"],
-    ["git push -u origin x", undefined],
-    ["rg aws src", undefined],
+    ["git push -u origin x"],
+    ["rg aws src"],
+    ["timeout 5 rm -rf x", "rm -rf"],
+    ["timeout -s KILL 1.5m nice -n 5 rm -rf x", "rm -rf"],
+    ["bash -c 'rm -rf x'", "rm -rf"],
+    ["bash -lc \"cd x && sh -c 'sudo id'\"", "sudo"],
+    ["bash <<'EOF'\nrm -rf x\nEOF", "rm -rf"],
+    ["eval 'rm -rf x'", "rm -rf"],
+    ["fd -0 | xargs -0 -I {} rm -r {}", "rm -rf"],
+    ["find . -name '*.log' -delete", "find -delete"],
+    ["find . -exec rm {} \\;", "find running rm"],
+    ["fd log -x rm -rf", "rm -rf"],
+    ["find . -name delete"],
+    ["git push origin +main", "git push --force"],
+    ["git -C push status"],
+    ["git -C x -c a=b reset --hard HEAD~1", "git reset --hard"],
+    ["git reset --soft HEAD~1"],
+    ["git clean -fdx", "git clean"],
+    ["git clean -n"],
+    ["git checkout -- .", "git checkout of files"],
+    ["git checkout -b topic"],
+    ["git restore a.ts", "git restore"],
+    ["git restore --staged a.ts"],
+    ["git branch -D topic", "git branch -D"],
+    ["git stash drop", "git stash drop"],
+    ["aws s3 ls; rm -rf x; aws s3 ls", "aws", "rm -rf"],
+    ["echo 'unterminated", "a command that could not be parsed"],
   ];
-  for (const [command, risk] of cases) assert.equal(riskInCommand(command), risk, command);
+  for (const [command, ...risks] of cases)
+    assert.deepEqual(risksInCommand(command), risks, command);
+});
+
+test("only output that reaches a file counts as writing", () => {
+  const writes = (source: string) => parseShell(source).some((command) => command.writes);
+  for (const source of [
+    "a > b",
+    "a >> b",
+    "a >| b",
+    "a &> b",
+    "a >& b",
+    "> b",
+    "a 2>b",
+    "a <<E >b\nE",
+  ])
+    assert.ok(writes(source), source);
+  for (const source of [
+    "a 2>&1",
+    "a >/dev/null 2>&1",
+    "a &>/dev/null",
+    "a < b",
+    "a >&2",
+    "a '>' b",
+  ])
+    assert.ok(!writes(source), source);
 });
 
 test("words keep their quoting", () => {
