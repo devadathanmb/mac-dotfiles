@@ -26,8 +26,8 @@ subprocesses or network requests. Output adapts to narrow widths and Unicode.
 
 ## Provider usage
 
-`usage.ts` normalizes provider responses into common limit windows, independent
-of the renderer. Data can arrive through response headers, provider stream
+`limits.ts` normalizes provider responses into common limit windows, and
+`usage.ts` keeps the latest ones per model. Data can arrive through response headers, provider stream
 events, or authenticated usage endpoint polling.
 
 - **OpenAI subscription:** polls the same `/backend-api/wham/usage` endpoint
@@ -143,13 +143,16 @@ Sources (checked against Pi 1.5.0's installed provider implementations):
 
 Move this directory out of `~/.pi/agent/extensions/`, then `/reload`.
 
-## Test
+## Code
 
-Point `PI_PACKAGE` at the installed `@earendil-works/pi-coding-agent` directory:
+- `index.ts`: connects Pi's events to the parts below.
+- `footer.ts`: the component; refreshes Git and usage, and draws the rows.
+- `segments.ts`: each part's text, from its most complete version to its shortest.
+- `layout.ts`: picks the versions that fit and aligns the two sides.
+- `usage.ts`, `limits.ts`: provider quota.
+- `cache.ts`: prompt-cache ratio and lifetime estimates.
+- `commands.ts`: `/usage` and `/cache`.
+- `git.ts`, `format.ts`, `json.ts`: helpers.
 
-```sh
-PI_PACKAGE=/path/to/node_modules/@earendil-works/pi-coding-agent \
-  node ~/.pi/agent/extensions/footer/test.mjs
-```
-
-Tests use mocked model/provider data, not paid model requests.
+`configs/pi/scripts/check.sh` type-checks and tests the extension. Tests use
+mocked model and provider data, not paid model requests.

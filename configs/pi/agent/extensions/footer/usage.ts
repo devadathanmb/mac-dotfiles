@@ -1,172 +1,213 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { asRecord } from "./json.ts";
+import { fromHeaders, fromPayload, type Limit } from "./limits.ts";
 
-export type Limit = { label: string; used: number; reset?: number; window: number; kind?: "subscription" | "throughput" };
-export type UsageSnapshot = { limits: Limit[]; source: string; message?: string; url?: string; capturedAt: number };
-const clamp = (n: number) => Math.max(0, Math.min(100, n));
-const num = (value: unknown): number | undefined => value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value)) ? Number(value) : undefined;
-const epoch = (value: unknown) => {
-  const n = num(value);
-  if (n !== undefined) return n;
-  const t = typeof value === "string" ? Date.parse(value) / 1000 : NaN;
-  return Number.isFinite(t) ? t : undefined;
-};
-const label = (seconds: number) => seconds % 86400 === 0 ? `${seconds / 86400}d` : seconds % 3600 === 0 ? `${seconds / 3600}h` : `${seconds / 60}m`;
-function duration(value: string | undefined) {
-  if (!value || !/^(?:\d+(?:\.\d+)?(?:ms|s|m|h|d))+$/.test(value)) return undefined;
-  return [...value.matchAll(/(\d+(?:\.\d+)?)(ms|s|m|h|d)/g)].reduce((sum, m) => sum + Number(m[1]) * ({ ms: .001, s: 1, m: 60, h: 3600, d: 86400 }[m[2]] ?? 0), 0);
+type Model = NonNullable<ExtensionContext["model"]>;
+type UsageContext = Pick<ExtensionContext, "model" | "modelRegistry">;
+type ProviderAuth = NonNullable<
+  Awaited<ReturnType<ExtensionContext["modelRegistry"]["getProviderAuth"]>>
+>["auth"];
+
+export interface UsageSnapshot {
+  limits: Limit[];
+  source: string;
+  /** Why there are no limits. */
+  message?: string;
+  /** Where the user can check their usage instead. */
+  url?: string;
+  /** Unix seconds. */
+  capturedAt: number;
 }
 
-export function fromHeaders(headers: Record<string, string>, now = Date.now() / 1000): Limit[] {
-  const h = Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]));
-  const subscription: Limit[] = [];
-  for (const [key, seconds] of [["5h", 18000], ["7d", 604800]] as const) {
-    const used = num(h[`anthropic-ratelimit-unified-${key}-utilization`]);
-    if (used !== undefined) subscription.push({ label: key, used: clamp(used * 100), reset: epoch(h[`anthropic-ratelimit-unified-${key}-reset`]), window: seconds });
-  }
-  for (const key of ["primary", "secondary"]) {
-    const used = num(h[`x-codex-${key}-used-percent`]);
-    if (used === undefined) continue;
-    const seconds = (num(h[`x-codex-${key}-window-minutes`]) ?? (key === "primary" ? 300 : 10080)) * 60;
-    if (seconds > 0) subscription.push({ label: label(seconds), used: clamp(used), reset: epoch(h[`x-codex-${key}-reset-at`]), window: seconds });
-  }
-  if (subscription.length) return subscription.slice(0, 2);
-  // API throughput is deliberately labeled differently from plan quotas.
-  const throughput: Limit[] = [];
-  for (const [key, name] of [["requests", "req"], ["tokens", "tok"]]) {
-    for (const prefix of ["x-ratelimit", "anthropic-ratelimit"]) {
-      const maximum = num(h[`${prefix}-limit-${key}`] ?? h[`${prefix}-${key}-limit`]);
-      const remaining = num(h[`${prefix}-remaining-${key}`] ?? h[`${prefix}-${key}-remaining`]);
-      if (maximum === undefined || maximum <= 0 || remaining === undefined) continue;
-      const raw = h[`${prefix}-reset-${key}`] ?? h[`${prefix}-${key}-reset`];
-      const seconds = duration(raw);
-      throughput.push({ label: name, used: clamp((1 - remaining / maximum) * 100), reset: seconds !== undefined ? now + seconds : epoch(raw), window: 60, kind: "throughput" });
-      break;
-    }
-  }
-  return throughput;
-}
-
-type Json = Record<string, any>;
-export function fromPayload(payload: Json): Limit[] {
-  const bucket = payload.rateLimitsByLimitId?.codex ?? payload.rateLimits ?? payload.rate_limits ?? payload.rate_limit ?? payload;
-  const limits: Limit[] = [];
-  for (const [key, fallback] of [["primary", 18000], ["secondary", 604800]] as const) {
-    const w = bucket[key] ?? bucket[`${key}_window`];
-    if (!w) continue;
-    const used = num(w.usedPercent ?? w.used_percent);
-    const seconds = num(w.limit_window_seconds) ?? (num(w.windowDurationMins) ?? fallback / 60) * 60;
-    if (used === undefined || seconds <= 0) continue;
-    limits.push({ label: label(seconds), used: clamp(used), reset: epoch(w.resetsAt ?? w.reset_at), window: seconds });
-  }
-  for (const [key, seconds] of [["five_hour", 18000], ["seven_day", 604800]] as const) {
-    const w = payload[key];
-    const used = num(w?.utilization);
-    if (used !== undefined) limits.push({ label: label(seconds), used: clamp(used), reset: epoch(w.resets_at), window: seconds });
-  }
-  return limits.slice(0, 2);
-}
-
-export interface UsageAdapter {
+interface UsageAdapter {
   id: string;
-  matches(ctx: ExtensionContext): boolean;
+  providers: string[];
+  /** Official inference hosts. A login used with any other host is never sent to the endpoint. */
+  hosts: string[];
+  /** Fixed, so credentials only ever go to the provider and never to a model's proxy. */
   endpoint: string;
   url: string;
   headers?: Record<string, string>;
 }
-// Endpoint credentials only go to these fixed provider origins, never a model's proxy URL.
-export const adapters: UsageAdapter[] = [
-  { id: "openai", matches: ctx => ["openai", "openai-codex"].includes(ctx.model?.provider ?? ""), endpoint: "https://chatgpt.com/backend-api/wham/usage", url: "https://chatgpt.com/settings/usage" },
-  { id: "anthropic", matches: ctx => ctx.model?.provider === "anthropic", endpoint: "https://api.anthropic.com/api/oauth/usage", url: "https://claude.ai/settings/usage", headers: { "anthropic-beta": "oauth-2025-04-20" } },
+
+const ADAPTERS: UsageAdapter[] = [
+  {
+    id: "openai",
+    providers: ["openai", "openai-codex"],
+    hosts: ["api.openai.com", "chatgpt.com"],
+    endpoint: "https://chatgpt.com/backend-api/wham/usage",
+    url: "https://chatgpt.com/settings/usage",
+  },
+  {
+    id: "anthropic",
+    providers: ["anthropic"],
+    hosts: ["api.anthropic.com"],
+    endpoint: "https://api.anthropic.com/api/oauth/usage",
+    url: "https://claude.ai/settings/usage",
+    headers: { "anthropic-beta": "oauth-2025-04-20" },
+  },
 ];
 
-export class UsageMonitor {
-  private snapshots = new Map<string, UsageSnapshot>();
-  private nextPoll = new Map<string, number>();
-  private pending = new Set<string>();
-  private abort = new AbortController();
-  private stopped = false;
-  constructor(private changed: () => void, private request: typeof fetch = fetch) {}
-  private key(ctx: ExtensionContext) {
-    return `${ctx.model?.provider ?? ""}:${ctx.model?.baseUrl ?? ""}:${ctx.model?.id ?? ""}`;
+const FRESH_SECONDS = 300;
+const MINUTE_MS = 60_000;
+const REQUEST_TIMEOUT_MS = 10_000;
+
+const nowSeconds = () => Date.now() / 1000;
+const usageKey = (model: Model) => [model.provider, model.baseUrl, model.id].join(":");
+const adapterFor = (model: Model | undefined) =>
+  ADAPTERS.find(({ providers }) => model && providers.includes(model.provider));
+
+function hostOf(url: string): string | undefined {
+  return URL.canParse(url) ? new URL(url).hostname : undefined;
+}
+
+/** Find the ChatGPT workspace in the login's headers or, failing that, in its access token. */
+function chatGptAccount(token: string, headers: ProviderAuth["headers"]): string | undefined {
+  // Only this header is taken; other inference headers must not reach the usage endpoint.
+  const header = Object.entries(headers ?? {}).find(
+    ([name]) => name.toLowerCase() === "chatgpt-account-id",
+  );
+  if (header?.[1]) return header[1];
+  try {
+    const claims = asRecord(
+      JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString()),
+    );
+    const id = asRecord(claims["https://api.openai.com/auth"]).chatgpt_account_id;
+    return typeof id === "string" ? id : undefined;
+  } catch {
+    // Not every access token is a JWT.
+    return undefined;
   }
-  get(ctx: ExtensionContext): UsageSnapshot {
-    const found = this.snapshots.get(this.key(ctx));
-    const now = Date.now() / 1000;
-    if (found && now - found.capturedAt <= 300) {
-      const limits = found.limits.filter(l => !l.reset || l.reset > now);
+}
+
+function requestHeaders(
+  adapter: UsageAdapter,
+  token: string,
+  auth: ProviderAuth,
+): Record<string, string> {
+  const account = adapter.id === "openai" ? chatGptAccount(token, auth.headers) : undefined;
+  return {
+    ...adapter.headers,
+    Authorization: `Bearer ${token}`,
+    ...(account && { "ChatGPT-Account-Id": account }),
+  };
+}
+
+function failure(status: number): { message: string; retryMs: number } {
+  if (status === 401 || status === 403)
+    return { message: "Usage API denied this login", retryMs: 15 * MINUTE_MS };
+  return { message: `Usage API HTTP ${status}`, retryMs: (status === 429 ? 5 : 2) * MINUTE_MS };
+}
+
+/** Tracks quota per model from response headers, stream events and the provider's usage endpoint. */
+export class UsageMonitor {
+  private readonly onChange: () => void;
+  private readonly request: typeof fetch;
+  private readonly snapshots = new Map<string, UsageSnapshot>();
+  private readonly nextPoll = new Map<string, number>();
+  private readonly pending = new Set<string>();
+  private readonly abort = new AbortController();
+
+  constructor(onChange: () => void, request: typeof fetch = fetch) {
+    this.onChange = onChange;
+    this.request = request;
+  }
+
+  get(model: Model | undefined): UsageSnapshot {
+    const now = nowSeconds();
+    const found = model && this.snapshots.get(usageKey(model));
+    if (found && now - found.capturedAt <= FRESH_SECONDS) {
+      const limits = found.limits.filter(({ reset }) => !reset || reset > now);
       if (limits.length || !found.limits.length) return { ...found, limits };
     }
-    return { limits: [], source: "none", capturedAt: now, message: "Usage not reported", url: adapters.find(a => a.matches(ctx))?.url };
+    return {
+      limits: [],
+      source: "none",
+      capturedAt: now,
+      message: "Usage not reported",
+      url: adapterFor(model)?.url,
+    };
   }
-  observeHeaders(ctx: ExtensionContext, headers: Record<string, string>) {
-    this.observe(ctx, fromHeaders(headers), "response headers");
+
+  observeHeaders(model: Model | undefined, headers: Record<string, string>): void {
+    this.observe(model, fromHeaders(headers), "response headers");
   }
-  observeStream(ctx: ExtensionContext, data: unknown) {
-    if (!data || typeof data !== "object") return;
-    const event = data as Json;
-    if (event.type === "codex.rate_limits" || event.type === "account/rateLimits/updated" || event.method === "account/rateLimits/updated") {
-      this.observe(ctx, fromPayload(event.params ?? event), "provider stream");
+
+  observeStream(model: Model | undefined, data: unknown): void {
+    const event = asRecord(data);
+    const names = [event.type, event.method];
+    if (names.includes("codex.rate_limits") || names.includes("account/rateLimits/updated")) {
+      this.observe(model, fromPayload(event.params ?? event), "provider stream");
     }
   }
-  private observe(ctx: ExtensionContext, limits: Limit[], source: string) {
-    if (!limits.length || this.stopped) return;
-    const previous = this.snapshots.get(this.key(ctx));
-    if (limits.every(l => l.kind === "throughput") && previous?.limits.some(l => l.kind !== "throughput") && Date.now() / 1000 - previous.capturedAt < 300) return;
-    this.snapshots.set(this.key(ctx), { limits, source, capturedAt: Date.now() / 1000 });
-    this.changed();
-  }
-  async poll(ctx: ExtensionContext, force = false) {
-    // Freeze model identity across auth/network awaits; the UI may switch models meanwhile.
-    ctx = { ...ctx, model: ctx.model };
-    const key = this.key(ctx), now = Date.now();
-    const adapter = adapters.find(a => a.matches(ctx));
-    if (this.stopped || !adapter || this.pending.has(key) || (!force && now < (this.nextPoll.get(key) ?? 0))) return;
-    // Do not send API keys to subscription endpoints or borrow another app's login.
-    if (!ctx.model || !ctx.modelRegistry.isUsingOAuth(ctx.model)) return;
-    let base = "";
-    try { base = new URL(ctx.model.baseUrl).hostname; } catch { return; }
-    if (adapter.id === "openai" && !["api.openai.com", "chatgpt.com"].includes(base)) return;
-    if (adapter.id === "anthropic" && base !== "api.anthropic.com") return;
+
+  /** Ask the provider's usage endpoint, at most once a minute per model unless forced. */
+  async poll({ model, modelRegistry }: UsageContext, force = false): Promise<void> {
+    const adapter = adapterFor(model);
+    if (!model || !adapter || this.stopped) return;
+    const key = usageKey(model);
+    const now = Date.now();
+    if (this.pending.has(key) || (!force && now < (this.nextPoll.get(key) ?? 0))) return;
+
+    const host = hostOf(model.baseUrl);
+    if (!modelRegistry.isUsingOAuth(model) || !host || !adapter.hosts.includes(host)) return;
+
     this.pending.add(key);
-    this.nextPoll.set(key, now + 60000);
+    this.nextPoll.set(key, now + MINUTE_MS);
     try {
-      const resolved = await ctx.modelRegistry.getProviderAuth(ctx.model.provider);
-      if (this.stopped || !resolved?.auth.apiKey) return;
-      if (resolved.auth.baseUrl && new URL(resolved.auth.baseUrl).hostname !== base) return;
-      const headers: Record<string, string> = { ...adapter.headers, Authorization: `Bearer ${resolved.auth.apiKey}` };
-      // Preserve workspace selection, but never forward arbitrary inference headers.
-      for (const [name, value] of Object.entries(resolved.auth.headers ?? {})) {
-        if (name.toLowerCase() === "chatgpt-account-id" && typeof value === "string") headers["ChatGPT-Account-Id"] = value;
-      }
-      if (adapter.id === "openai" && !headers["ChatGPT-Account-Id"]) {
-        try {
-          const claims = JSON.parse(Buffer.from(resolved.auth.apiKey.split(".")[1], "base64url").toString());
-          const id = claims["https://api.openai.com/auth"]?.chatgpt_account_id;
-          if (typeof id === "string") headers["ChatGPT-Account-Id"] = id;
-        } catch { /* Not all access tokens are JWTs. */ }
-      }
-      const response = await this.request(adapter.endpoint, { headers, redirect: "error", signal: AbortSignal.any([this.abort.signal, AbortSignal.timeout(10000)]) });
-      if (this.stopped) return;
-      if (!response.ok) {
-        const message = response.status === 401 || response.status === 403
-          ? "Usage API denied this login" : `Usage API HTTP ${response.status}`;
-        this.nextPoll.set(key, now + (response.status === 401 || response.status === 403 ? 15 * 60000 : response.status === 429 ? 5 * 60000 : 120000));
-        const old = this.get(ctx);
-        if (!old.limits.length) this.snapshots.set(key, { limits: [], source: adapter.id, capturedAt: Date.now() / 1000, message, url: adapter.url });
-        await response.body?.cancel();
-      } else {
+      const auth = (await modelRegistry.getProviderAuth(model.provider))?.auth;
+      if (this.stopped || !auth?.apiKey || (auth.baseUrl && hostOf(auth.baseUrl) !== host)) return;
+
+      const response = await this.request(adapter.endpoint, {
+        headers: requestHeaders(adapter, auth.apiKey, auth),
+        redirect: "error",
+        signal: AbortSignal.any([this.abort.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]),
+      });
+      if (response.ok) {
         const limits = fromPayload(await response.json());
-        if (limits.length) this.observe(ctx, limits, `${adapter.id} usage API`);
-        else if (!this.get(ctx).limits.length) this.snapshots.set(key, { limits: [], source: adapter.id, capturedAt: Date.now() / 1000, message: "Usage API returned no windows", url: adapter.url });
+        if (limits.length) this.observe(model, limits, `${adapter.id} usage API`);
+        else this.explain(model, adapter, "Usage API returned no windows");
+      } else {
+        const { message, retryMs } = failure(response.status);
+        this.nextPoll.set(key, now + retryMs);
+        this.explain(model, adapter, message);
+        await response.body?.cancel();
       }
-      this.changed();
     } catch {
-      if (!this.stopped) {
-        this.nextPoll.set(key, now + 120000);
-        if (!this.get(ctx).limits.length) this.snapshots.set(key, { limits: [], source: adapter.id, capturedAt: Date.now() / 1000, message: "Usage API unavailable", url: adapter.url });
-        this.changed();
-      }
-    } finally { this.pending.delete(key); }
+      this.nextPoll.set(key, now + 2 * MINUTE_MS);
+      this.explain(model, adapter, "Usage API unavailable");
+    } finally {
+      this.pending.delete(key);
+    }
   }
-  dispose() { this.stopped = true; this.abort.abort(); }
+
+  dispose(): void {
+    this.abort.abort();
+  }
+
+  private get stopped(): boolean {
+    return this.abort.signal.aborted;
+  }
+
+  private observe(model: Model | undefined, limits: Limit[], source: string): void {
+    if (!model || !limits.length || this.stopped) return;
+    const hasPlan = (known: Limit[]) => known.some(({ kind }) => kind === "subscription");
+    // API throughput must not replace a plan's quota that is still fresh.
+    if (!hasPlan(limits) && hasPlan(this.get(model).limits)) return;
+    this.snapshots.set(usageKey(model), { limits, source, capturedAt: nowSeconds() });
+    this.onChange();
+  }
+
+  /** Record why usage is missing, unless earlier limits are still fresh. */
+  private explain(model: Model, { id, url }: UsageAdapter, message: string): void {
+    if (this.stopped || this.get(model).limits.length) return;
+    this.snapshots.set(usageKey(model), {
+      limits: [],
+      source: id,
+      capturedAt: nowSeconds(),
+      message,
+      url,
+    });
+    this.onChange();
+  }
 }
