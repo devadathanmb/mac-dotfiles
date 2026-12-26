@@ -3,15 +3,17 @@ import type {
   ExtensionContext,
   ReadonlyFooterDataProvider,
   SessionEntry,
+  Theme,
 } from "@earendil-works/pi-coding-agent";
 import { type Component, truncateToWidth, type TUI } from "@earendil-works/pi-tui";
-import { cacheSummary } from "./cache.ts";
+import { cacheUse } from "./cache.ts";
 import { NO_GIT, readGitStatus } from "./git.ts";
 import { layoutRows } from "./layout.ts";
 import { locationOptions, sessionOptions, usageOptions } from "./segments.ts";
 import type { UsageMonitor } from "./usage.ts";
 
-const REFRESH_MS = 5000;
+/** Covers changes made outside Pi; Pi's own turns refresh the footer right away. */
+const REFRESH_MS = 30_000;
 
 function entryCost(entry: SessionEntry): number {
   const source = entry.type === "message" ? entry.message : entry;
@@ -24,6 +26,7 @@ export class Footer implements Component {
   private readonly pi: ExtensionAPI;
   private readonly ctx: ExtensionContext;
   private readonly tui: TUI;
+  private readonly theme: Theme;
   private readonly data: ReadonlyFooterDataProvider;
   private readonly usage: UsageMonitor;
   private readonly timer: NodeJS.Timeout;
@@ -37,12 +40,14 @@ export class Footer implements Component {
     pi: ExtensionAPI,
     ctx: ExtensionContext,
     tui: TUI,
+    theme: Theme,
     data: ReadonlyFooterDataProvider,
     usage: UsageMonitor,
   ) {
     this.pi = pi;
     this.ctx = ctx;
     this.tui = tui;
+    this.theme = theme;
     this.data = data;
     this.usage = usage;
     this.stopWatchingBranch = data.onBranchChange(() => this.requestRender());
@@ -64,27 +69,27 @@ export class Footer implements Component {
   }
 
   render(width: number): string[] {
-    const { ctx, git } = this;
+    const { ctx, git, theme } = this;
     const { cost, branch } = this.readSession();
     const started = Date.parse(ctx.sessionManager.getHeader()?.timestamp ?? "");
-    const session = sessionOptions({
+    const session = sessionOptions(theme, {
       model: ctx.model,
       effort: this.pi.getThinkingLevel(),
       context: ctx.getContextUsage(),
-      cache: cacheSummary(branch, ctx.model),
+      cache: cacheUse(branch, ctx.model),
       cost,
       elapsedSeconds: Math.max(0, Math.floor((Date.now() - started) / 1000)) || 0,
     });
-    const location = locationOptions(ctx.cwd, {
+    const location = locationOptions(theme, ctx.cwd, {
       ...git,
       branch: git.branch || this.data.getGitBranch() || "",
     });
-    const usage = usageOptions(this.usage.get(ctx.model), Date.now() / 1000);
+    const usage = usageOptions(theme, this.usage.get(ctx.model), Date.now() / 1000);
     return [...layoutRows(width, [session, location], usage), ...this.statusLines(width)];
   }
 
-  /** Update everything that changes without a session event. */
-  private refresh(): void {
+  /** Update Git status and quota, which change without the footer being told. */
+  refresh(): void {
     void this.refreshGit();
     void this.usage.poll(this.ctx);
     this.requestRender();

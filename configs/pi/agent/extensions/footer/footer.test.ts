@@ -9,6 +9,8 @@ import { layoutRows } from "./layout.ts";
 type Handler = (event: unknown, ctx: unknown) => unknown;
 type Drawn = { render(width: number): string[]; dispose(): void };
 
+const theme = { fg: (_color: string, text: string) => text, bold: (text: string) => text };
+
 const now = () => Math.floor(Date.now() / 1000);
 const opus = {
   name: "Opus 5.5",
@@ -32,6 +34,7 @@ async function startSession(statuses = new Map<string, string>()) {
   const commands = new Map<string, { handler: Handler }>();
   const notices: string[] = [];
   let footer: Drawn | undefined;
+  let gitReads = 0;
   const session = {
     model: opus as Partial<typeof opus>,
     context: {
@@ -47,12 +50,16 @@ async function startSession(statuses = new Map<string, string>()) {
     appendEntry: (customType: string, data: unknown) =>
       session.entries.push({ type: "custom", customType, data }),
     getThinkingLevel: () => "medium",
-    exec: async (_command: string, args: string[]) => ({
-      code: 0,
-      stdout: args.includes("status")
-        ? "## redesign...origin/redesign [ahead 1]\n M index.ts\n"
-        : "1483\t0\tindex.ts\n",
-    }),
+    exec: async (_command: string, args: string[]) => {
+      const isStatus = args.includes("status");
+      if (isStatus) gitReads++;
+      return {
+        code: 0,
+        stdout: isStatus
+          ? "## redesign...origin/redesign [ahead 1]\n M index.ts\n"
+          : "1483\t0\tindex.ts\n",
+      };
+    },
   };
   const ctx = {
     mode: "tui",
@@ -77,7 +84,7 @@ async function startSession(statuses = new Map<string, string>()) {
           getExtensionStatuses: () => statuses,
         };
         const previous = footer;
-        footer = create({ requestRender() {} }, {}, data);
+        footer = create({ requestRender() {} }, theme, data);
         previous?.dispose();
       },
     },
@@ -89,6 +96,7 @@ async function startSession(statuses = new Map<string, string>()) {
   return {
     session,
     notices,
+    gitReads: () => gitReads,
     emit,
     run: (name: string) => commands.get(name)!.handler("", ctx),
     render: (width = 180) => footer!.render(width).map(stripVTControlCharacters),
@@ -114,10 +122,7 @@ test("two rows show the session, directory and quota", async () => {
   const { emit, render, stop } = await startSession();
   emit("after_provider_response", { headers: anthropicHeaders() });
   const [first, second, ...rest] = render();
-  assert.match(
-    first!,
-    /◆ Opus 5\.5 · medium.*43%.*430k\/1M.*cache 99% TTL \?.*\$18\.05.*1h19m.*5h.*41%/,
-  );
+  assert.match(first!, /◆ Opus 5\.5 · medium.*43%.*430k\/1M.*cache 99% .*\$18\.05.*1h19m.*5h.*41%/);
   assert.match(second!, /nokku.*redesign\* ↑1.*\+1483.*−0.*7d.*50%/);
   assert.deepEqual(rest, []);
   for (let width = 1; width <= 240; width++) {
@@ -151,7 +156,7 @@ test("incomplete usage in a session file does not break the footer", async () =>
     { type: "message", message: { role: "toolResult", usage: { input: 1 } } },
     { type: "usage", kind: "cache_warm", provider: "anthropic", model: "opus" },
   );
-  assert.match(render()[0]!, /cache 99% TTL \?.*\$18\.05/);
+  assert.match(render()[0]!, /cache 99% .*\$18\.05/);
   stop();
 });
 
@@ -174,18 +179,26 @@ test("other extensions' statuses sit below a blank line", async () => {
   stop();
 });
 
-test("commands explain the cache and usage", async () => {
+test("the footer rereads Git after a turn", async () => {
+  const { gitReads, emit, stop } = await startSession();
+  const before = gitReads();
+  emit("message_end");
+  assert.equal(gitReads(), before);
+  emit("turn_end");
+  assert.equal(gitReads(), before + 1);
+  stop();
+});
+
+test("/usage explains the quota", async () => {
   const { emit, run, notices, stop } = await startSession();
   await run("usage");
   emit("after_provider_response", { headers: anthropicHeaders() });
   await run("usage");
-  await run("cache");
   assert.match(notices[0]!, /^Usage not reported\.\nCheck https:\/\/claude\.ai\/settings\/usage\n/);
   assert.match(
     notices[1]!,
     /^5h: 41\.0% used; resets 4h \d\dm\n7d: 50\.0% used; resets .*\nSource: response headers$/,
   );
-  assert.match(notices[2]!, /^Cache 99% · TTL \?\n/);
   stop();
 });
 
