@@ -25,8 +25,11 @@ export function registerWorkingIndicator(pi: ExtensionAPI): void {
   pi.on("agent_start", (_event, ctx: ExtensionContext) => {
     if (timer) return;
     const startedAt = Date.now();
-    const update = () =>
-      ctx.ui.setWorkingMessage(`Working… ${formatElapsed(Date.now() - startedAt)}`);
+    const update = () => {
+      const { theme } = ctx.ui;
+      const elapsed = theme.fg("dim", `(${formatElapsed(Date.now() - startedAt)})`);
+      ctx.ui.setWorkingMessage(`${theme.fg("accent", "Working…")} ${elapsed}`);
+    };
     update();
     timer = setInterval(update, 1000);
   });

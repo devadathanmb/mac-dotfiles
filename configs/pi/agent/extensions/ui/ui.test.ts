@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { Lines, Marked } from "./components.ts";
+import { PromptEditor } from "./editor.ts";
 import { toolRow } from "./rows.ts";
-import { mainArgument } from "./tools.ts";
+import { diffLine, mainArgument } from "./tools.ts";
 import { formatElapsed } from "./working.ts";
 
 const theme = { fg: (_color: string, text: string) => text, bold: (text: string) => text } as never;
@@ -138,6 +139,46 @@ test("tools without a presenter keep their renderer inside the frame", () => {
   assert.equal(toolRow("other", undefined), undefined);
   const selfFramed = { ...(base as object), renderShell: "self" } as never;
   assert.equal(toolRow("other", selfFramed), selfFramed);
+});
+
+test("backgrounds fill the width, also behind wrapped lines", () => {
+  const line = { text: "one two", background: (text: string) => `[${text}]` };
+  assert.deepEqual(new Lines([line, "x"], { wrap: true }).render(5), ["[one  ]", "[two  ]", "x"]);
+  assert.deepEqual(new Lines([line], { wrap: false }).render(9), ["[one two  ]"]);
+});
+
+test("changed diff lines are tinted and keep their changed words visible", () => {
+  const plain = "\x1b[37m";
+  const diffTheme = {
+    bg: (color: string, text: string) => `[${color}]${text}`,
+    getFgAnsi: () => plain,
+  } as never;
+  const paint = (line: string) =>
+    new Lines([diffLine(line, diffTheme)], { wrap: false }).render(11);
+  const green = "\x1b[38;5;2m";
+  assert.deepEqual(paint(`${green}+ 8 say \x1b[7mhi\x1b[27m!\x1b[39m`), [
+    `[toolSuccessBg]${green}+ 8 ${plain}say \x1b[1m${green}hi\x1b[22m${plain}!\x1b[39m`,
+  ]);
+  assert.match(paint(`${green}-8 x\x1b[39m`)[0]!, /^\[toolErrorBg\].* {2}$/);
+  assert.deepEqual(paint(`${green} 7 same\x1b[39m`), [`${green} 7 same\x1b[39m`]);
+});
+
+test("the prompt sits in the editor's padding", () => {
+  const plain = (text: string) => text;
+  const tui = { requestRender() {}, terminal: { rows: 40 } } as never;
+  const editor = new PromptEditor(
+    tui,
+    { borderColor: plain, selectList: {} } as never,
+    {} as never,
+  );
+  editor.setPaddingX(0);
+  editor.setText("first\nsecond");
+  const [, first, second] = editor.render(20);
+  assert.match(first!, /^❯ first +$/);
+  assert.match(second!, /^ {2}second/);
+  for (let width = 3; width <= 8; width++) {
+    for (const line of editor.render(width)) assert.ok(visibleWidth(line) <= width);
+  }
 });
 
 test("unchanged rows return the same array", () => {

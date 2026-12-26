@@ -7,7 +7,7 @@
   "defaultTools": [
     "+codemode"
   ],
-  "theme": "opencode-black",
+  "theme": "claude-code",
   "showHardwareCursor": true,
   "editorPaddingX": 1,
   "outputPad": 1,

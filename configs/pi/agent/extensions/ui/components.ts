@@ -38,22 +38,30 @@ export class Marked implements Component {
   }
 }
 
-/** Styled lines that are either cut or wrapped to the available width. */
+/** A styled line. A background is drawn across the full width, not just behind the text. */
+export type Line = string | { text: string; background: (text: string) => string };
+
+/** Lines that are either cut or wrapped to the available width. */
 export class Lines implements Component {
-  private readonly source: string[];
+  private readonly source: Line[];
   private readonly wrap: boolean;
   private cache: { width: number; lines: string[] } | undefined;
 
-  constructor(source: string[], { wrap }: { wrap: boolean }) {
+  constructor(source: Line[], { wrap }: { wrap: boolean }) {
     this.source = source;
     this.wrap = wrap;
   }
 
   render(width: number): readonly string[] {
     if (this.cache?.width !== width) {
-      const lines = this.wrap
-        ? this.source.flatMap((line) => wrapTextWithAnsi(line, width))
-        : this.source.map((line) => truncateToWidth(line, width, "…"));
+      const fit = (text: string) =>
+        this.wrap ? wrapTextWithAnsi(text, width) : [truncateToWidth(text, width, "…")];
+      const lines = this.source.flatMap((line) => {
+        if (typeof line === "string") return fit(line);
+        return fit(line.text).map((part) =>
+          line.background(part + " ".repeat(Math.max(0, width - visibleWidth(part)))),
+        );
+      });
       this.cache = { width, lines };
     }
     return this.cache.lines;

@@ -3,10 +3,15 @@
 Compact, Claude Code-style presentation for Pi.
 
 - **Tool rows** (`rows.ts`, `tools.ts`): one `● Title(detail)` line with the result under `⎿`.
-  Output is cut to a short preview; `Ctrl+O` or a click expands it. Diffs are always shown.
+  Output is cut to a short preview; `Ctrl+O` or a click expands it. Diffs are always shown, with
+  changed lines on the theme's `toolSuccessBg` and `toolErrorBg`.
   The dot is gray while a call runs, green on success, and red on failure. Calls over a second show their time.
 - **Header** (`header.ts`): version and the main keys.
+- **Input** (`editor.ts`): Pi's editor with a `❯` prompt.
 - **Working indicator** (`working.ts`): a pulsing glyph and the elapsed time of the run.
+
+The `claude-code` theme in `configs/pi/agent/themes` supplies Claude Code's dark palette;
+the extension only uses theme colors, so it works with any theme.
 
 Rendering goes through `pi.registerToolRenderer()`, so tools run exactly as Pi ships them.
 To restyle a tool, add a presenter to `tools.ts`. Tools without one, such as MCP tools,

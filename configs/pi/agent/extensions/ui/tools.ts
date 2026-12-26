@@ -11,6 +11,7 @@ import {
   type Theme,
 } from "@earendil-works/pi-coding-agent";
 import { getCapabilities, hyperlink } from "@earendil-works/pi-tui";
+import type { Line } from "./components.ts";
 
 type Args = Record<string, unknown>;
 type Content = { type: string; text?: string };
@@ -30,7 +31,7 @@ export type Presenter = {
   title(view: View): string;
   detail(view: View): string;
   note?(view: View): string | undefined;
-  body(result: Result, view: View): string[];
+  body(result: Result, view: View): Line[];
 };
 
 const PREVIEW_LINES = 4;
@@ -58,12 +59,12 @@ const outputLines = (content: Content[]) =>
   );
 
 /** Shorten a list of lines, saying how many were left out. */
-export function preview(
-  lines: string[],
+export function preview<T extends Line>(
+  lines: T[],
   limit: number,
   { theme, expanded, expandKey }: View,
   keep: "start" | "end" = "start",
-): string[] {
+): (T | string)[] {
   const hidden = lines.length - limit;
   // The note takes a line itself, so hiding a single one gains nothing.
   if (expanded || hidden <= 1) return lines;
@@ -188,6 +189,22 @@ const write: Presenter = {
   },
 };
 
+/** Tint a changed line of Pi's diff, and mark its changed words with the diff's color. */
+export function diffLine(line: string, theme: Theme): Line {
+  const [, color, gutter, content] = /^(\x1b\[[\d;]*m)([+-]\s*\d* )(.*)$/.exec(line) ?? [];
+  if (!color || !gutter || content === undefined) return line;
+  const text = theme.getFgAnsi("text");
+  // Pi inverts changed words, which is hard to read on a tinted line.
+  const words = content
+    .replaceAll("\x1b[7m", `\x1b[1m${color}`)
+    .replaceAll("\x1b[27m", `\x1b[22m${text}`);
+  const background = gutter.startsWith("+") ? "toolSuccessBg" : "toolErrorBg";
+  return {
+    text: color + gutter + text + words,
+    background: (part) => theme.bg(background, part),
+  };
+}
+
 const edit: Presenter = {
   title: () => "Edit",
   detail: ({ args, cwd }) => displayPath(pathOf(args), cwd),
@@ -199,7 +216,13 @@ const edit: Presenter = {
     const summary = `Added ${plural(count("+"), "line")}, removed ${plural(count("-"), "line")}`;
     return [
       view.theme.fg("toolOutput", summary),
-      ...preview(renderDiff(diff).split("\n"), DIFF_PREVIEW_LINES, view),
+      ...preview(
+        renderDiff(diff)
+          .split("\n")
+          .map((line) => diffLine(line, view.theme)),
+        DIFF_PREVIEW_LINES,
+        view,
+      ),
     ];
   },
 };
