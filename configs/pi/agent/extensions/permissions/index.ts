@@ -1,16 +1,26 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { PLAN_RULES, PLAN_TOOL, planTool } from "./plan.ts";
+import { changesInCommand } from "./readonly.ts";
 import { risksInCommand } from "./risks.ts";
 import { secretInCommand, secretInPath } from "./secrets.ts";
 
-type Mode = "ask" | "bypass";
+const MODES = ["bypass", "ask", "plan"] as const;
+export type Mode = (typeof MODES)[number];
+
+const isMode = (value: unknown): value is Mode => MODES.includes(value as Mode);
 
 // The environment keeps the mode across /new and /reload, and passes it to nested Pi processes.
 const MODE_VARIABLE = "PI_PERMISSION_MODE";
-const currentMode = (): Mode => (process.env[MODE_VARIABLE] === "ask" ? "ask" : "bypass");
+const currentMode = (): Mode => {
+  const mode = process.env[MODE_VARIABLE];
+  return isMode(mode) ? mode : "bypass";
+};
 
 const ALLOW_ONCE = "Allow once";
 const ALLOW_SESSION = "Allow for this session";
 const DENY = "Deny";
+
+const SHELL_TOOLS = ["bash", "powershell"];
 
 function findSecret(
   input: Record<string, unknown>,
@@ -24,29 +34,94 @@ function findSecret(
 
 function showMode(ctx: ExtensionContext): void {
   const { theme } = ctx.ui;
-  const label =
-    currentMode() === "bypass"
-      ? theme.fg("error", "⏵⏵ bypass permissions on")
-      : theme.fg("success", "⏵ ask permissions on");
-  ctx.ui.setStatus("permissions", label + theme.fg("dim", " (ctrl+alt+g to toggle)"));
-}
-
-function toggleMode(ctx: ExtensionContext): void {
-  process.env[MODE_VARIABLE] = currentMode() === "bypass" ? "ask" : "bypass";
-  showMode(ctx);
+  const labels: Record<Mode, string> = {
+    bypass: theme.fg("error", "⏵⏵ bypass permissions on"),
+    ask: theme.fg("success", "⏵ ask permissions on"),
+    plan: theme.fg("accent", "⏸ plan mode on"),
+  };
+  ctx.ui.setStatus(
+    "permissions",
+    labels[currentMode()] + theme.fg("dim", " (ctrl+alt+g to cycle)"),
+  );
 }
 
 export default function (pi: ExtensionAPI) {
-  const allowedRisks = new Set<string>();
+  const allowed = new Set<string>();
+  let modeBeforePlan: Mode = "bypass";
 
-  pi.on("session_start", (_event, ctx) => showMode(ctx));
+  /** Show the mode, and offer the plan tool only while it is of use. */
+  function applyMode(ctx: ExtensionContext): void {
+    showMode(ctx);
+    const active = pi.getActiveTools();
+    const planning = currentMode() === "plan";
+    if (active.includes(PLAN_TOOL) === planning) return;
+    pi.setActiveTools(
+      planning ? [...active, PLAN_TOOL] : active.filter((name) => name !== PLAN_TOOL),
+    );
+  }
+
+  function setMode(mode: Mode, ctx: ExtensionContext): void {
+    const previous = currentMode();
+    if (mode === "plan" && previous !== "plan") modeBeforePlan = previous;
+    process.env[MODE_VARIABLE] = mode;
+    applyMode(ctx);
+  }
+
+  const cycleMode = (ctx: ExtensionContext) =>
+    setMode(MODES[(MODES.indexOf(currentMode()) + 1) % MODES.length]!, ctx);
+
+  /** What the mode wants the user to approve about a call, if anything. */
+  function concernsOf(toolName: string, input: Record<string, unknown>): string[] {
+    const mode = currentMode();
+    if (mode === "bypass") return [];
+    if (toolName === "bash") {
+      const command = String(input.command ?? "");
+      return mode === "plan" ? changesInCommand(command) : risksInCommand(command);
+    }
+    if (mode === "ask") return [];
+    if (SHELL_TOOLS.includes(toolName)) return [toolName];
+    if (!toolName.startsWith("mcp__")) return [];
+    const tool = pi.getAllTools().find(({ name }) => name === toolName);
+    return tool?.annotations?.readOnlyHint ? [] : [toolName];
+  }
+
+  pi.registerFlag("plan", { description: "Start in plan mode", type: "boolean", default: false });
+  pi.registerTool(planTool(currentMode, setMode));
   pi.registerShortcut("ctrl+alt+g", {
-    description: "Toggle permission prompts",
-    handler: toggleMode,
+    description: "Cycle permission modes: bypass, ask, plan",
+    handler: cycleMode,
   });
   pi.registerCommand("permissions", {
-    description: "Toggle permission prompts; secrets stay blocked in both modes",
-    handler: async (_args, ctx) => toggleMode(ctx),
+    description: "Switch the permission mode; secrets stay blocked in all of them",
+    getArgumentCompletions: (prefix) =>
+      MODES.filter((mode) => mode.startsWith(prefix)).map((mode) => ({ value: mode, label: mode })),
+    handler: async (args, ctx) => {
+      const mode = args.trim();
+      if (!mode) cycleMode(ctx);
+      else if (isMode(mode)) setMode(mode, ctx);
+      else ctx.ui.notify(`Unknown mode "${mode}". Use ${MODES.join(", ")}.`, "warning");
+    },
+  });
+  pi.registerCommand("plan", {
+    description: "Plan a task before changing anything, or leave plan mode",
+    handler: async (args, ctx) => {
+      const task = args.trim();
+      if (task) {
+        setMode("plan", ctx);
+        pi.sendUserMessage(task, ctx.isIdle() ? undefined : { deliverAs: "followUp" });
+      } else setMode(currentMode() === "plan" ? modeBeforePlan : "plan", ctx);
+    },
+  });
+
+  pi.on("session_start", (event, ctx) => {
+    if (event.reason === "startup" && pi.getFlag("plan")) setMode("plan", ctx);
+    else applyMode(ctx);
+  });
+  // The label keeps the colors of the theme it was made with.
+  pi.on("agent_start", (_event, ctx) => showMode(ctx));
+  pi.on("before_agent_start", ({ systemPromptOptions }) => {
+    if (currentMode() !== "plan") return;
+    systemPromptOptions.sections = { ...systemPromptOptions.sections, plan_mode: PLAN_RULES };
   });
 
   pi.on("tool_call", async (event, ctx) => {
@@ -59,24 +134,34 @@ export default function (pi: ExtensionAPI) {
       };
     }
 
-    if (event.toolName !== "bash" || currentMode() === "bypass") return;
-    const command = String(input.command ?? "");
-    const risks = risksInCommand(command).filter((risk) => !allowedRisks.has(risk));
-    if (!risks.length) return;
-    const risk = risks.join(" and ");
+    const mode = currentMode();
+    if (mode === "plan" && (event.toolName === "edit" || event.toolName === "write")) {
+      return {
+        block: true,
+        reason: `Plan mode is on, so files cannot be changed. Call ${PLAN_TOOL} and wait for the user's approval.`,
+      };
+    }
+
+    // An approval in one mode says nothing about the other.
+    const key = (concern: string) => `${mode}:${concern}`;
+    const concerns = concernsOf(event.toolName, input).filter((name) => !allowed.has(key(name)));
+    if (!concerns.length) return;
+    const summary = concerns.join(" and ");
     if (!ctx.hasUI)
       return {
         block: true,
-        reason: `${risk} needs the user's approval, and no user is available to ask.`,
+        reason: `${summary} needs the user's approval, and no user is available to ask.`,
       };
 
+    const question = mode === "plan" ? "Plan mode is read-only. Allow" : "Allow";
+    const detail = String(input.command ?? JSON.stringify(input, null, 2));
     const choice = await ctx.ui.select(
-      `Allow ${risk}?\n\n${command}`,
+      `${question} ${summary}?\n\n${detail}`,
       [ALLOW_ONCE, ALLOW_SESSION, DENY],
       { blockedKind: "permission" },
     );
-    if (choice === ALLOW_SESSION) for (const name of risks) allowedRisks.add(name);
+    if (choice === ALLOW_SESSION) for (const name of concerns) allowed.add(key(name));
     if (choice !== ALLOW_ONCE && choice !== ALLOW_SESSION)
-      return { block: true, reason: `The user denied ${risk}.` };
+      return { block: true, reason: `The user denied ${summary}.` };
   });
 }

@@ -9,6 +9,7 @@ package="$(realpath "$install/node_modules/@earendil-works/pi-coding-agent")"
 mkdir -p node_modules
 ln -sfn "$(dirname "$package")" node_modules/@earendil-works
 ln -sfn "$install/node_modules/.mise/node_modules/@types" node_modules/@types
+ln -sfn "$install/node_modules/.mise/node_modules/typebox" node_modules/typebox
 
 tsc --project tsconfig.json
 node --test "agent/extensions/**/*.test.ts"
