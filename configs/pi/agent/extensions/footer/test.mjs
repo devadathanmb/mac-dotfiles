@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
+import { realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { join, dirname } from "node:path";
 
 // PI_PACKAGE points to the installed @earendil-works/pi-coding-agent directory.
-const root = process.env.PI_PACKAGE;
-assert.ok(root, "Set PI_PACKAGE to Pi's installed package directory");
+assert.ok(process.env.PI_PACKAGE, "Set PI_PACKAGE to Pi's installed package directory");
+// mise links the package into place; its dependencies resolve only from the real path.
+const root = realpathSync(process.env.PI_PACKAGE);
 const require = createRequire(join(root, "package.json"));
 const { createJiti } = require("jiti");
 const tuiPath = require.resolve("@earendil-works/pi-tui");

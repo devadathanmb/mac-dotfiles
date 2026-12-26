@@ -23,5 +23,8 @@ function pi --description "Run Pi with local MCP credentials"
         set -fx $variable_name "$secret_value"
     end
 
+    # mise owns Pi upgrades, so skip Pi's own latest-version check and notice.
+    set -fx PI_SKIP_VERSION_CHECK 1
+
     command pi $argv
 end

@@ -1,7 +1,8 @@
 {
-  "lastChangelogVersion": "1.11.0",
+  "$schema": "https://pi.dev/schemas/settings.schema.json",
+  "lastChangelogVersion": "1.12.0",
   "shellPath": "/opt/homebrew/bin/bash",
-  "defaultProvider": "openai",
+  "defaultProvider": "openai-codex",
   "defaultModel": "gpt-6.2-sol",
   "defaultTools": [
     "+codemode"
@@ -17,7 +18,10 @@
   "treeFilterMode": "no-tools",
   "fullscreenScrollbar": "always",
   "fullscreenExitOutput": "resume-hint",
-  "enableInstallTelemetry": false,
+  "enableAnalytics": false,
+  "extensions": [
+    "-builtin:llama.cpp"
+  ],
   "packages": [
     "npm:@aliou/pi-guardrails@0.23.0",
     "npm:@juicesharp/rpiv-ask-user-question@2.15.0"
