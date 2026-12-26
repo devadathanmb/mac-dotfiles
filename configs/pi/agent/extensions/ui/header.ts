@@ -14,6 +14,6 @@ function headerLines(theme: Theme): string[] {
 
 export function registerHeader(pi: ExtensionAPI): void {
   pi.on("session_start", (_event, ctx) => {
-    ctx.ui.setHeader((_tui, theme) => new Lines(headerLines(theme), { wrap: false }));
+    ctx.ui.setHeader((_tui, theme) => new Lines(() => headerLines(theme), { wrap: false }));
   });
 }

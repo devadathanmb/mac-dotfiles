@@ -41,13 +41,16 @@ export class Marked implements Component {
 /** A styled line. A background is drawn across the full width, not just behind the text. */
 export type Line = string | { text: string; background: (text: string) => string };
 
-/** Lines that are either cut or wrapped to the available width. */
+/**
+ * Lines that are either cut or wrapped to the available width. Pass a function for lines that
+ * outlive a theme change: Pi invalidates components then, and the lines are made again.
+ */
 export class Lines implements Component {
-  private readonly source: Line[];
+  private readonly source: Line[] | (() => Line[]);
   private readonly wrap: boolean;
   private cache: { width: number; lines: string[] } | undefined;
 
-  constructor(source: Line[], { wrap }: { wrap: boolean }) {
+  constructor(source: Line[] | (() => Line[]), { wrap }: { wrap: boolean }) {
     this.source = source;
     this.wrap = wrap;
   }
@@ -56,7 +59,8 @@ export class Lines implements Component {
     if (this.cache?.width !== width) {
       const fit = (text: string) =>
         this.wrap ? wrapTextWithAnsi(text, width) : [truncateToWidth(text, width, "…")];
-      const lines = this.source.flatMap((line) => {
+      const source = typeof this.source === "function" ? this.source() : this.source;
+      const lines = source.flatMap((line) => {
         if (typeof line === "string") return fit(line);
         return fit(line.text).map((part) =>
           line.background(part + " ".repeat(Math.max(0, width - visibleWidth(part)))),

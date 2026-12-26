@@ -181,6 +181,16 @@ test("the prompt sits in the editor's padding", () => {
   }
 });
 
+test("lines made by a function follow the theme", () => {
+  let color = "blue";
+  const lines = new Lines(() => [color], { wrap: false });
+  assert.deepEqual(lines.render(10), ["blue"]);
+  color = "orange";
+  assert.deepEqual(lines.render(10), ["blue"]);
+  lines.invalidate();
+  assert.deepEqual(lines.render(10), ["orange"]);
+});
+
 test("unchanged rows return the same array", () => {
   const row = new Marked("● ", new Lines(["a"], { wrap: true }));
   assert.equal(row.render(20), row.render(20));

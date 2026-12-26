@@ -15,15 +15,14 @@ export function registerWorkingIndicator(pi: ExtensionAPI): void {
     timer = undefined;
   };
 
-  pi.on("session_start", (_event, ctx) => {
+  // Retries and queued messages start further runs, so the clock runs until the agent settles.
+  pi.on("agent_start", (_event, ctx: ExtensionContext) => {
+    if (timer) return;
+    // Set for each run, because the frames keep the colors of the theme they were made with.
     ctx.ui.setWorkingIndicator({
       frames: GLYPHS.map((glyph) => ctx.ui.theme.fg("accent", glyph)),
       intervalMs: 120,
     });
-  });
-  // Retries and queued messages start further runs, so the clock runs until the agent settles.
-  pi.on("agent_start", (_event, ctx: ExtensionContext) => {
-    if (timer) return;
     const startedAt = Date.now();
     const update = () => {
       const { theme } = ctx.ui;
