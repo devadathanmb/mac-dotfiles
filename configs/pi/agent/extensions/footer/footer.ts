@@ -15,7 +15,8 @@ const REFRESH_MS = 5000;
 
 function entryCost(entry: SessionEntry): number {
   const source = entry.type === "message" ? entry.message : entry;
-  return "usage" in source ? (source.usage?.cost.total ?? 0) : 0;
+  // Pi does not validate session files, and extensions may report usage without a cost.
+  return "usage" in source ? (source.usage?.cost?.total ?? 0) : 0;
 }
 
 /** Two rows of session, directory and quota details, followed by other extensions' statuses. */

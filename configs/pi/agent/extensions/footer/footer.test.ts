@@ -144,6 +144,17 @@ test("a new model starts with no quota, cache or cost, and unknown context shows
   stop();
 });
 
+test("incomplete usage in a session file does not break the footer", async () => {
+  const { session, render, stop } = await startSession();
+  session.entries.push(
+    { type: "message", message: { ...answer, usage: undefined } },
+    { type: "message", message: { role: "toolResult", usage: { input: 1 } } },
+    { type: "usage", kind: "cache_warm", provider: "anthropic", model: "opus" },
+  );
+  assert.match(render()[0]!, /cache 99% TTL \?.*\$18\.05/);
+  stop();
+});
+
 test("replacing the footer keeps usage updates working", async () => {
   const { emit, render, stop } = await startSession();
   await emit("session_start");

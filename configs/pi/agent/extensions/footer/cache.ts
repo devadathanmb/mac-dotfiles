@@ -35,7 +35,10 @@ export const CACHE_ENTRY = "footer-cache-v1";
 
 const HALF_HOUR = 1800;
 const TWELVE_HOURS = 43200;
-const TTL_SECONDS: Record<string, number> = { "30m": HALF_HOUR, "12h": TWELVE_HOURS };
+const KNOWN_TTLS: unknown[] = ["30m", "12h"];
+
+const isCount = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0;
 
 const cacheKey = (model: Model) =>
   JSON.stringify([model.provider, model.id, model.baseUrl, model.api]);
@@ -69,15 +72,13 @@ function findBreakpoints(value: unknown): Record<string, unknown>[] {
 }
 
 function explicitCachePolicy(payload: Record<string, unknown>): Policy {
-  const options = asRecord(payload.prompt_cache_options);
+  const { mode, ttl: requested = "30m" } = asRecord(payload.prompt_cache_options);
   const breakpoints = findBreakpoints(payload);
-  if (options.mode === "explicit" && !breakpoints.length) {
+  if (mode === "explicit" && !breakpoints.length) {
     return { description: "Explicit-only caching without breakpoints; no cache writes requested" };
   }
-  const requested = options.ttl ?? "30m";
-  const known = [requested, ...breakpoints.map(({ ttl }) => ttl ?? requested)].every(
-    (ttl) => String(ttl) in TTL_SECONDS,
-  );
+  const ttls = [requested, ...breakpoints.map(({ ttl = requested }) => ttl)];
+  const known = ttls.every((ttl) => KNOWN_TTLS.includes(ttl));
   return {
     // Reads refresh only 30 minutes, even when the original write used 12h.
     ...(known && { seconds: HALF_HOUR }),
@@ -173,9 +174,8 @@ function isCacheRecord(value: unknown, model: Model): value is CacheRecord {
 }
 
 function secondsLeft(record: CacheRecord | undefined, now: number): number | undefined {
-  if (!record?.seconds) return undefined;
-  const left = Math.floor((record.startedAt + record.seconds * 1000 - now) / 1000);
-  return Number.isFinite(left) ? Math.max(0, left) : undefined;
+  if (!record?.seconds || !isCount(record.seconds) || !isCount(record.startedAt)) return undefined;
+  return Math.max(0, Math.floor((record.startedAt + record.seconds * 1000 - now) / 1000));
 }
 
 function describeState(
@@ -200,15 +200,17 @@ export function cacheSummary(
   let prompt = 0;
   let latest: AssistantMessage | undefined;
   let record: CacheRecord | undefined;
+  let cached = false;
   let warmed = false;
   for (const entry of branch) {
     if (entry.type === "message" && isAnswerFrom(model, entry.message)) {
-      const { input, cacheRead, cacheWrite } = entry.message.usage;
-      if (![input, cacheRead, cacheWrite].every((count) => Number.isFinite(count) && count >= 0))
-        continue;
+      // Pi does not validate session files, so usage may be incomplete.
+      const { input, cacheRead, cacheWrite } = asRecord(entry.message.usage);
+      if (!isCount(input) || !isCount(cacheRead) || !isCount(cacheWrite)) continue;
       read += cacheRead;
       prompt += input + cacheRead + cacheWrite;
       latest = entry.message;
+      cached = cacheRead + cacheWrite > 0;
       warmed = false;
     } else if (
       entry.type === "custom" &&
@@ -217,18 +219,20 @@ export function cacheSummary(
     ) {
       record = entry.data;
     } else if (entry.type === "usage" && entry.kind === "cache_warm") {
-      const sameModel = entry.provider === model.provider && entry.model === model.id;
-      if (sameModel && (entry.usage.cacheRead > 0 || entry.usage.cacheWrite > 0)) warmed = true;
+      // Pi records the model that served the answer, whose ID can differ from the selected one.
+      const served = latest?.responseModel ?? latest?.model;
+      const { cacheRead, cacheWrite } = asRecord(entry.usage);
+      const reused = [cacheRead, cacheWrite].some((count) => isCount(count) && count > 0);
+      if (reused && entry.provider === model.provider && entry.model === served) warmed = true;
     }
   }
   if (!latest || prompt <= 0) return undefined;
 
-  const cached = warmed || latest.usage.cacheRead + latest.usage.cacheWrite > 0;
   const current = record?.messageTimestamp === latest.timestamp ? record : undefined;
   return {
     ratio: Math.floor((read / prompt) * 100),
     // Warming entries lack the request's start and endpoint, so no new deadline can be derived from them.
-    ...describeState(cached, warmed ? undefined : secondsLeft(current, now)),
+    ...describeState(cached || warmed, warmed ? undefined : secondsLeft(current, now)),
     description: warmed
       ? "Cache warming reported reuse; refreshed expiry unavailable"
       : (current?.description ??

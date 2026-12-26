@@ -84,7 +84,8 @@ test("response headers", () => {
 
 test("polling is deduplicated, spaced out and kept per model", async () => {
   const { monitor, requests } = monitorWith(() => usageResponse(20));
-  await Promise.all([monitor.poll(contextFor()), monitor.poll(contextFor())]);
+  // Forcing skips the one-minute interval, but not a request that is still running.
+  await Promise.all([monitor.poll(contextFor()), monitor.poll(contextFor(), true)]);
   await monitor.poll(contextFor());
   assert.equal(requests.length, 1);
   assert.equal(requests[0]?.url, "https://chatgpt.com/backend-api/wham/usage");
@@ -128,13 +129,20 @@ test("API throughput does not replace a plan's quota", async () => {
   monitor.dispose();
 });
 
-test("a denied login is explained and not retried at once", async () => {
+test("a denied login is explained and retried after 15 minutes", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const { monitor, requests } = monitorWith(() => new Response("{}", { status: 401 }));
   await monitor.poll(contextFor());
-  await monitor.poll(contextFor());
-  assert.equal(requests.length, 1);
   assert.match(monitor.get(model).message!, /denied this login/);
   assert.deepEqual(monitor.get(model).limits, []);
+  for (const [minutes, requested] of [
+    [14, 1],
+    [1, 2],
+  ] as const) {
+    t.mock.timers.tick(minutes * 60_000);
+    await monitor.poll(contextFor());
+    assert.equal(requests.length, requested);
+  }
   monitor.dispose();
 });
 

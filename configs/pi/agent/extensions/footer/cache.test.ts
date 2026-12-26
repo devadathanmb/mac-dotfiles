@@ -144,23 +144,38 @@ test("the ratio is cumulative, and the state follows the last response", () => {
   const history = [...trackedHistory(), messageEntry(miss)];
   const summary = cacheSummary(history, openai, at);
   assert.deepEqual([summary?.ratio, summary?.state, summary?.cold], [45, "miss", true]);
-
-  const warm = {
-    type: "usage",
-    kind: "cache_warm",
-    provider: openai.provider,
-    model: openai.id,
-    usage: { cacheRead: 1000 },
-  };
-  const warmed = cacheSummary([...history, warm as SessionEntry], openai, at);
-  assert.deepEqual(
-    [warmed?.ratio, warmed?.state],
-    [45, "TTL ?"],
-    "warming proves reuse but not a new deadline",
-  );
 });
 
-test("invalid token counts are ignored", () => {
-  const invalid = answer(openai, { usage: { input: NaN, cacheRead: 0, cacheWrite: 0 } });
-  assert.equal(cacheSummary([messageEntry(invalid)], openai, at), undefined);
+test("warming proves reuse, but not a new deadline", () => {
+  const usage = { input: 1000, cacheRead: 0, cacheWrite: 0 };
+  const miss = answer(openai, { usage, responseModel: "served-id" });
+  const stateAfterWarming = (model: string, warmUsage: unknown = { cacheRead: 1000 }) => {
+    const warm = { type: "usage", kind: "cache_warm", provider: "openai", model, usage: warmUsage };
+    const summary = cacheSummary([messageEntry(miss), warm as SessionEntry], openai, at);
+    assert.equal(summary?.ratio, 0, "warming does not count towards the ratio");
+    return summary?.state;
+  };
+  assert.equal(stateAfterWarming("served-id"), "TTL ?");
+  assert.equal(stateAfterWarming("another-model"), "miss");
+  assert.equal(stateAfterWarming("served-id", null), "miss");
+});
+
+test("only valid lifetimes produce a countdown", () => {
+  for (const ttl of [null, "constructor", ["30m"], 30]) {
+    const policy = cachePolicy(openai, { prompt_cache_options: { ttl } });
+    assert.equal(policy.seconds, undefined, JSON.stringify(ttl));
+  }
+  const record = track(openai, payload)!;
+  for (const invalid of [{ seconds: -1 }, { seconds: "1800" }, { startedAt: null }]) {
+    const stored = recordEntry({ ...record, ...invalid } as CacheRecord);
+    const summary = cacheSummary([messageEntry(answer(openai)), stored], openai, at);
+    assert.equal(summary?.state, "TTL ?", JSON.stringify(invalid));
+  }
+});
+
+test("missing and invalid token counts are ignored", () => {
+  for (const usage of [undefined, {}, { input: NaN, cacheRead: 0, cacheWrite: 0 }]) {
+    const invalid = answer(openai, { usage });
+    assert.equal(cacheSummary([messageEntry(invalid)], openai, at), undefined);
+  }
 });
