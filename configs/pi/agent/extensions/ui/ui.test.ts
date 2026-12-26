@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { Lines, Marked } from "./components.ts";
 import { PromptEditor } from "./editor.ts";
 import { toolRow } from "./rows.ts";
 import { diffLine, mainArgument } from "./tools.ts";
-import { formatElapsed } from "./working.ts";
+import { formatElapsed, formatTokens, registerWorkingIndicator } from "./working.ts";
 
 const theme = { fg: (_color: string, text: string) => text, bold: (text: string) => text } as never;
 const long = Array.from({ length: 40 }, (_, index) => `line ${index + 1}`).join("\n");
@@ -196,7 +196,71 @@ test("unchanged rows return the same array", () => {
   assert.equal(row.render(20), row.render(20));
 });
 
+test("the working message shows time, tokens and thinking", () => {
+  mock.timers.enable({ apis: ["Date", "setInterval"] });
+  try {
+    const handlers: Record<string, (event: unknown, ctx: unknown) => void> = {};
+    let shown: string | undefined;
+    const entries: unknown[] = [];
+    let renderEntry: ((entry: object, options: object, colors: unknown) => Lines) | undefined;
+    const ui = {
+      theme,
+      setWorkingIndicator() {},
+      setWorkingMessage: (message?: string) => (shown = message),
+    };
+    registerWorkingIndicator({
+      on: (name: string, handler: (typeof handlers)[string]) => (handlers[name] = handler),
+      getThinkingLevel: () => "high",
+      appendEntry: (_type: string, data: unknown) => entries.push(data),
+      registerEntryRenderer: (_type: string, renderer: typeof renderEntry) =>
+        (renderEntry = renderer),
+    } as never);
+    const emit = (name: string, event: object = {}) => handlers[name]!(event, { ui, hasUI: true });
+    const stream = (event: object) => emit("message_update", { assistantMessageEvent: event });
+    const after = (ms: number) => (mock.timers.tick(ms), shown);
+    const message = { role: "assistant", usage: { output: 10_500 } };
+
+    emit("agent_start");
+    assert.equal(shown, "Working… (0s)");
+    emit("message_start", { message });
+    stream({ type: "thinking_start" });
+    stream({ type: "thinking_delta", delta: "x".repeat(400) });
+    assert.equal(after(1000), "Working… (1s · ↓ 100 tokens · thinking with high effort)");
+    stream({ type: "thinking_end" });
+    stream({ type: "thinking_start" });
+    assert.equal(after(30_000), "Working… (31s · ↓ 100 tokens · still thinking with high effort)");
+    stream({ type: "text_start" });
+    assert.equal(after(1000), "Working… (32s · ↓ 100 tokens · thought for 31s)");
+    emit("message_end", { message });
+    assert.equal(after(1000), "Working… (33s · ↓ 10.5k tokens · thought for 31s)");
+    // A retry or a queued message keeps the clock and the count.
+    emit("agent_start");
+    emit("message_start", { message });
+    assert.equal(after(1000), "Working… (34s · ↓ 10.5k tokens)");
+    emit("agent_settled", { aborted: false });
+    assert.equal(after(5000), undefined);
+    assert.deepEqual(entries, [{ ms: 34_000 }]);
+    const drawEntry = (data?: object) => renderEntry!({ data }, {}, theme)?.render(40);
+    assert.deepEqual(drawEntry({ ms: 66_000 }), [" ✻ Worked for 1m 6s"]);
+    assert.equal(drawEntry(), undefined);
+    // Short and interrupted runs leave nothing behind.
+    for (const [ms, aborted] of [
+      [29_000, false],
+      [60_000, true],
+    ] as const) {
+      emit("agent_start");
+      after(ms);
+      emit("agent_settled", { aborted });
+    }
+    assert.equal(entries.length, 1);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
 test("helpers", () => {
+  assert.equal(formatTokens(999), "999");
+  assert.equal(formatTokens(1_250_000), "1.3m");
   assert.equal(mainArgument("{}"), "");
   assert.equal(formatElapsed(59_999), "59s");
   assert.equal(formatElapsed(61_000), "1m 1s");

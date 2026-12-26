@@ -8,7 +8,9 @@ Compact, Claude Code-style presentation for Pi.
   The dot is gray while a call runs, green on success, and red on failure. Calls over a second show their time.
 - **Header** (`header.ts`): version and the main keys.
 - **Input** (`editor.ts`): Pi's editor with a `❯` prompt.
-- **Working indicator** (`working.ts`): a pulsing glyph and the elapsed time of the run.
+- **Working indicator** (`working.ts`): a pulsing glyph with the time, output tokens and thinking of
+  the run. Tokens are estimated from the streamed text until the provider reports the real count.
+  Runs of 30 seconds or more leave `✻ Worked for 1m 6s` in the transcript; the model never sees it.
 
 The `claude-code` theme in `configs/pi/agent/themes` supplies Claude Code's dark palette;
 the extension only uses theme colors, so it works with any theme.
