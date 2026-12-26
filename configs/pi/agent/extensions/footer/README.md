@@ -19,9 +19,7 @@ and no changes to Pi's installed package.
   tracked additions/deletions vs HEAD (staged and unstaged combined).
   Untracked files set the dirty marker but do not contribute line counts.
 - Provider quota meters and reset times through normalized usage adapters.
-- Guardrails configuration status, including a prominent bypass warning, and other extensions' status text below the two rows.
-
-`Ctrl+Alt+G` or `/guardrails-toggle` toggles Guardrails globally and reloads Pi. The setting persists across sessions. The toggle refuses to change a trusted project's explicit `enabled` override; use `/guardrails:settings` for that. Status reflects saved global and trusted-project settings, not temporary in-memory overrides or the presence of other safety extensions. The command gate may be disabled separately, which is shown in the footer.
+- Other extensions' status text, such as the permission mode, below the two rows.
 
 Git refreshes asynchronously every five seconds. Rendering never launches
 subprocesses or network requests. Output adapts to narrow widths and Unicode.

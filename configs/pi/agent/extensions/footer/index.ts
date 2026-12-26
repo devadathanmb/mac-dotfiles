@@ -1,20 +1,8 @@
 import { homedir } from "node:os";
-import { readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { UsageMonitor, type Limit } from "./usage.ts";
 import { CACHE_ENTRY, CacheTracker, cacheSummary } from "./cache.ts";
-const guardrailsPath = join(homedir(), ".pi", "agent", "extensions", "guardrails.json");
-async function guardrailsState(ctx: ExtensionContext) {
-  const global = JSON.parse(await readFile(guardrailsPath, "utf8"));
-  let project: any = {};
-  if (ctx.isProjectTrusted?.()) {
-    try { project = JSON.parse(await readFile(join(ctx.cwd, ".pi", "extensions", "guardrails.json"), "utf8")); }
-    catch (error: any) { if (error.code !== "ENOENT") throw error; }
-  }
-  return { global, enabled: project.enabled ?? global.enabled ?? true, gate: project.features?.permissionGate ?? global.features?.permissionGate ?? true, overridden: typeof project.enabled === "boolean" };
-}
 
 const palette = {
   fg: "d1d5db", muted: "8b949e", label: "767f8a", dim: "636c76",
@@ -111,27 +99,6 @@ function layoutRows(width: number, leftOptions: string[], secondOptions: string[
 
 export default function (pi: ExtensionAPI) {
   let requestRender = () => {};
-  pi.registerCommand("guardrails-toggle", {
-    description: "Toggle Guardrails globally and reload",
-    handler: async (_args, ctx) => {
-      try {
-        const state = await guardrailsState(ctx);
-        if (state.overridden) {
-          ctx.ui.notify("Project Guardrails settings override the global toggle; change them in /guardrails:settings", "warning");
-          return;
-        }
-        await writeFile(guardrailsPath, JSON.stringify({ ...state.global, enabled: !state.enabled }, null, 2) + "\n");
-      } catch {
-        ctx.ui.notify("Could not change Guardrails settings", "error");
-        return;
-      }
-      await ctx.reload();
-    },
-  });
-  pi.registerShortcut("ctrl+alt+g", {
-    description: "Toggle Guardrails globally",
-    handler: () => { pi.sendUserMessage("/guardrails-toggle", { expandPromptTemplates: true }); },
-  });
   const cacheTracker = new CacheTracker();
   pi.on("before_provider_request", (event, ctx) => cacheTracker.observeRequest(ctx.model, event.payload));
   pi.on("message_end", (event, ctx) => {
@@ -173,11 +140,6 @@ export default function (pi: ExtensionAPI) {
     if (ctx.mode !== "tui") return;
     ctx.ui.setFooter((tui, _theme, footerData) => {
       let disposed = false;
-      let guardStatus: { enabled: boolean; gate: boolean } | undefined;
-      const refreshGuardStatus = async () => {
-        try { guardStatus = await guardrailsState(ctx); } catch { guardStatus = undefined; }
-        requestRender();
-      };
       let refreshing = false;
       let git = emptyGitStatus();
       let statsKey = "";
@@ -199,9 +161,8 @@ export default function (pi: ExtensionAPI) {
         finally { refreshing = false; }
       };
       void refreshGit();
-      void refreshGuardStatus();
       void usageMonitor.poll(ctx);
-      const timer = setInterval(() => { void refreshGit(); void refreshGuardStatus(); void usageMonitor.poll(ctx); requestRender(); }, 5000);
+      const timer = setInterval(() => { void refreshGit(); void usageMonitor.poll(ctx); requestRender(); }, 5000);
       timer.unref();
 
       return {
@@ -257,14 +218,8 @@ export default function (pi: ExtensionAPI) {
           const rightOptions = [0, 1, 2].map(mode => activeLimits.length
             ? limitRows(activeLimits, mode, now) : usageFallback ? [usageFallback] : []);
           const lines = layoutRows(width, leftOptions, secondOptions, rightOptions);
-          const bypass = guardStatus?.enabled === false;
-          if (bypass) lines.push("");
-          const status = !guardStatus ? color("warn", "guardrails status unavailable")
-            : bypass ? color("crit", "⏵⏵ bypass guardrails on")
-            : !guardStatus.gate ? color("warn", "guardrails on · command gate off") : color("ok", "guardrails on");
-          lines.push(truncateToWidth("  " + status + color("dim", "  ctrl+alt+g"), Math.max(0, width), "…"));
           const statuses = [...footerData.getExtensionStatuses().entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, s]) => s.replace(/[\r\n\t]/g, " "));
-          if (statuses.length) lines.push(truncateToWidth("  " + statuses.join(" "), Math.max(0, width), "…"));
+          if (statuses.length) lines.push("", truncateToWidth("  " + statuses.join(" "), Math.max(0, width), "…"));
           return lines;
         },
       };

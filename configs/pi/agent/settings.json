@@ -23,11 +23,7 @@
     "-builtin:llama.cpp"
   ],
   "packages": [
-    "npm:@aliou/pi-guardrails@0.23.0",
     "npm:@juicesharp/rpiv-ask-user-question@2.15.0"
   ],
-  "hideThinkingBlock": false,
-  "extensionChangelogVersions": {
-    "{\"source\":\"npm:@aliou/pi-guardrails@0.23.0\",\"scope\":\"user\"}": "0.23.0"
-  }
+  "hideThinkingBlock": false
 }
