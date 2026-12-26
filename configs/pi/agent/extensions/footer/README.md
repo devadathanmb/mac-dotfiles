@@ -1,6 +1,6 @@
 # Pi footer
 
-Two rows below the input, in the colors of the active theme.
+Two rows below the input, in a fixed palette (`format.ts`) that does not follow the theme.
 
 - **Left:** model and thinking level, context use, prompt-cache hit ratio, cost and session age;
   then the directory, branch, ahead/behind counts and changed lines against `HEAD`.

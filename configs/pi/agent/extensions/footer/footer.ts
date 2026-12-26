@@ -3,7 +3,6 @@ import type {
   ExtensionContext,
   ReadonlyFooterDataProvider,
   SessionEntry,
-  Theme,
 } from "@earendil-works/pi-coding-agent";
 import { type Component, truncateToWidth, type TUI } from "@earendil-works/pi-tui";
 import { cacheUse } from "./cache.ts";
@@ -26,7 +25,6 @@ export class Footer implements Component {
   private readonly pi: ExtensionAPI;
   private readonly ctx: ExtensionContext;
   private readonly tui: TUI;
-  private readonly theme: Theme;
   private readonly data: ReadonlyFooterDataProvider;
   private readonly usage: UsageMonitor;
   private readonly timer: NodeJS.Timeout;
@@ -40,14 +38,12 @@ export class Footer implements Component {
     pi: ExtensionAPI,
     ctx: ExtensionContext,
     tui: TUI,
-    theme: Theme,
     data: ReadonlyFooterDataProvider,
     usage: UsageMonitor,
   ) {
     this.pi = pi;
     this.ctx = ctx;
     this.tui = tui;
-    this.theme = theme;
     this.data = data;
     this.usage = usage;
     this.stopWatchingBranch = data.onBranchChange(() => this.requestRender());
@@ -69,10 +65,10 @@ export class Footer implements Component {
   }
 
   render(width: number): string[] {
-    const { ctx, git, theme } = this;
+    const { ctx, git } = this;
     const { cost, branch } = this.readSession();
     const started = Date.parse(ctx.sessionManager.getHeader()?.timestamp ?? "");
-    const session = sessionOptions(theme, {
+    const session = sessionOptions({
       model: ctx.model,
       effort: this.pi.getThinkingLevel(),
       context: ctx.getContextUsage(),
@@ -80,11 +76,11 @@ export class Footer implements Component {
       cost,
       elapsedSeconds: Math.max(0, Math.floor((Date.now() - started) / 1000)) || 0,
     });
-    const location = locationOptions(theme, ctx.cwd, {
+    const location = locationOptions(ctx.cwd, {
       ...git,
       branch: git.branch || this.data.getGitBranch() || "",
     });
-    const usage = usageOptions(theme, this.usage.get(ctx.model), Date.now() / 1000);
+    const usage = usageOptions(this.usage.get(ctx.model), Date.now() / 1000);
     return [...layoutRows(width, [session, location], usage), ...this.statusLines(width)];
   }
 

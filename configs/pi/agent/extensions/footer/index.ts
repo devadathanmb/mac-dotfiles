@@ -10,7 +10,7 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("session_start", (_event, ctx) => {
     if (ctx.mode !== "tui") return;
-    ctx.ui.setFooter((tui, theme, data) => (footer = new Footer(pi, ctx, tui, theme, data, usage)));
+    ctx.ui.setFooter((tui, _theme, data) => (footer = new Footer(pi, ctx, tui, data, usage)));
   });
   pi.on("after_provider_response", (event, ctx) => usage.observeHeaders(ctx.model, event.headers));
   pi.on("provider_stream_event", (event, ctx) => usage.observeStream(ctx.model, event.data));

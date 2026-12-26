@@ -9,8 +9,6 @@ import { layoutRows } from "./layout.ts";
 type Handler = (event: unknown, ctx: unknown) => unknown;
 type Drawn = { render(width: number): string[]; dispose(): void };
 
-const theme = { fg: (_color: string, text: string) => text, bold: (text: string) => text };
-
 const now = () => Math.floor(Date.now() / 1000);
 const opus = {
   name: "Opus 5.5",
@@ -84,7 +82,7 @@ async function startSession(statuses = new Map<string, string>()) {
           getExtensionStatuses: () => statuses,
         };
         const previous = footer;
-        footer = create({ requestRender() {} }, theme, data);
+        footer = create({ requestRender() {} }, {}, data);
         previous?.dispose();
       },
     },

@@ -1,9 +1,24 @@
-import type { Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
+const PALETTE = {
+  fg: "d1d5db",
+  muted: "8b949e",
+  label: "767f8a",
+  dim: "636c76",
+  faint: "373e47",
+  accent: "9a8cf5",
+  ghost: "535a63",
+  ok: "56d364",
+  warn: "e3b341",
+  crit: "ff7b72",
+  separator: "4b525b",
+};
+export type Tone = keyof typeof PALETTE;
 
-/** Theme colors that show how close a value is to its limit. */
-export type Level = Extract<ThemeColor, "accent" | "success" | "warning" | "error">;
+export function color(tone: Tone, text: string): string {
+  const [red, green, blue] = [0, 2, 4].map((at) => parseInt(PALETTE[tone].slice(at, at + 2), 16));
+  return `\x1b[38;2;${red};${green};${blue}m${text}\x1b[0m`;
+}
 
-export const separator = (theme: Theme) => theme.fg("borderMuted", " ⏐ ");
+export const SEPARATOR = color("separator", " ⏐ ");
 
 export const link = (url: string, text: string) => `\x1b]8;;${url}\x07${text}\x1b]8;;\x07`;
 
@@ -42,13 +57,13 @@ export function resetTime(reset: number, now: number): string {
 }
 
 /** A meter for a percentage, with an optional lighter mark showing the expected pace. */
-export function bar(theme: Theme, percent: number, width: number, level: Level, pace = 0): string {
+export function bar(percent: number, width: number, tone: Tone, pace = 0): string {
   const cells = (value: number) => Math.round((clampPercent(value) * width) / 100);
   const filled = Math.min(width, Math.max(percent > 0 ? 1 : 0, cells(percent)));
   const paced = Math.max(filled, cells(pace));
   return (
-    theme.fg(level, "━".repeat(filled)) +
-    theme.fg("dim", "━".repeat(paced - filled)) +
-    theme.fg("borderMuted", "─".repeat(width - paced))
+    color(tone, "━".repeat(filled)) +
+    color("ghost", "━".repeat(paced - filled)) +
+    color("faint", "─".repeat(width - paced))
   );
 }
