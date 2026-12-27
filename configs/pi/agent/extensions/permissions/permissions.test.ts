@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { risksInCommand } from "./risks.ts";
+import { effectOf, risksInCommand } from "./risks.ts";
 import { secretInCommand, secretInPath } from "./secrets.ts";
 import { parseShell } from "./shell.ts";
 
@@ -203,8 +203,10 @@ test("ask mode names the risk", () => {
     ["aws s3 ls; rm -rf x; aws s3 ls", "aws", "rm -rf"],
     ["echo 'unterminated", "a command that could not be parsed"],
   ];
-  for (const [command, ...risks] of cases)
+  for (const [command, ...risks] of cases) {
     assert.deepEqual(risksInCommand(command), risks, command);
+    for (const risk of risks) assert.ok(effectOf(risk), `${risk} has no explanation`);
+  }
 });
 
 test("only output that reaches a file counts as writing", () => {

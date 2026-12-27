@@ -175,6 +175,12 @@ test("a session approval covers only what was asked, in that mode", async () => 
   assert.equal((await pi.bash("aws s3 ls"))?.block, true);
 });
 
+test("a denial passes on the reason", async () => {
+  const pi = load({ mode: "ask" });
+  pi.answers.push("Deny and say why", " use trash ");
+  assert.equal((await pi.bash("rm -rf x"))?.reason, "The user denied rm -rf. They said: use trash");
+});
+
 test("without a user, changes are refused", async () => {
   const pi = load({ mode: "plan", hasUI: false });
   assert.match((await pi.bash("make"))?.reason ?? "", /no user is available/);

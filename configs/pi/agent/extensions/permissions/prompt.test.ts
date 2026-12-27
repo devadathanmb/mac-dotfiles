@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { stripVTControlCharacters } from "node:util";
 import { initTheme } from "@earendil-works/pi-coding-agent";
-import { visibleWidth } from "@earendil-works/pi-tui";
-import { choose, Prompt, type Question } from "./prompt.ts";
+import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
+import { type Answer, choose, Prompt, type Question } from "./prompt.ts";
 
 initTheme("dark");
 const theme = {
@@ -23,16 +22,17 @@ const keybindings = { matches: (data: string, id: string) => KEYS[id] === data }
 const question: Question = {
   title: "Run this command?",
   color: "warning",
-  reason: { text: "This is risky:", subject: "rm -rf" },
+  reason: { subjects: [{ name: "rm -rf", effect: "deletes files permanently" }] },
   code: { text: "rm -rf build", language: "bash" },
   choices: [
     { label: "Allow", color: "success" },
     { label: "Deny", color: "error" },
+    { label: "Deny and say why", color: "error", feedback: "What instead?" },
   ],
 };
 
 function open(overrides: Partial<Question> = {}) {
-  const answers: (string | undefined)[] = [];
+  const answers: (Answer | undefined)[] = [];
   const prompt = new Prompt({ ...question, ...overrides }, theme, keybindings, (answer) =>
     answers.push(answer),
   );
@@ -42,7 +42,7 @@ function open(overrides: Partial<Question> = {}) {
     lines(width = 40) {
       const lines = prompt.render(width);
       for (const line of lines) assert.ok(visibleWidth(line) <= width, line);
-      return lines.map((line) => stripVTControlCharacters(line).trimEnd());
+      return lines.map((line) => stripTerminalSequences(line).trimEnd());
     },
   };
 }
@@ -51,7 +51,7 @@ test("the prompt shows the reason, the command and the choices", () => {
   assert.deepEqual(open().lines(), [
     "─".repeat(40),
     " Run this command?",
-    " This is risky: rm -rf",
+    " rm -rf deletes files permanently",
     "",
     "",
     "  rm -rf build",
@@ -59,8 +59,9 @@ test("the prompt shows the reason, the command and the choices", () => {
     "",
     " ❯ 1. Allow",
     "   2. Deny",
+    "   3. Deny and say why",
     "",
-    " ↑↓ or 1-2 choose · enter confirm · esc",
+    " ↑↓ or 1-3 choose · enter confirm · esc",
     " cancel",
     "─".repeat(40),
   ]);
@@ -68,8 +69,23 @@ test("the prompt shows the reason, the command and the choices", () => {
 
 test("choices are picked by moving, by number, or not at all", () => {
   const prompt = open();
-  prompt.press("down", "enter", "down", "enter", "up", "enter", "2", "3", "x", "escape");
-  assert.deepEqual(prompt.answers, ["Deny", "Allow", "Deny", "Deny", undefined]);
+  prompt.press("down", "enter", "up", "enter", "2", "4", "x", "escape");
+  assert.deepEqual(
+    prompt.answers.map((answer) => answer?.label),
+    ["Deny", "Allow", "Deny", undefined],
+  );
+});
+
+test("a choice can ask for a line of text", () => {
+  const prompt = open();
+  prompt.press("3");
+  assert.ok(prompt.lines().some((line) => line.includes("What instead?")));
+  // Digits are text now, and escape returns to the choices.
+  prompt.press("1", "escape");
+  assert.deepEqual(prompt.answers, []);
+  prompt.press("enter", ..."use trash 2 ", "enter");
+  assert.deepEqual(prompt.answers, [{ label: "Deny and say why", feedback: "use trash 2" }]);
+  for (let width = 8; width < 60; width++) prompt.lines(width);
 });
 
 test("a long command says how much is hidden and expands", () => {

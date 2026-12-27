@@ -13,7 +13,8 @@ Blocks access to secrets in every mode, and controls what else needs your approv
 - `pi --plan` or `PI_PERMISSION_MODE=ask pi` starts in a mode. It lasts until Pi exits, and Pi
   processes started from the session inherit it.
 
-An approval counts once or for the session, and only for the mode it was given in.
+An approval counts once or for the session, and only for the mode it was given in. A denial can include
+a reason, which the model gets.
 
 In plan mode the model gets rules in its system prompt and a `present_plan` tool, which shows the plan
 and asks you to approve it. Approving leaves plan mode, and the model starts on the work. MCP tools

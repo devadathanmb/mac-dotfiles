@@ -59,7 +59,7 @@ export function planTool(
           "No user is available to approve the plan. Reply with it and stop.",
         );
 
-      const choice = await choose(
+      const answer = await choose(
         ctx,
         {
           title: "Implement this plan?",
@@ -67,21 +67,21 @@ export function planTool(
           choices: [
             { label: IMPLEMENT, color: "success" },
             { label: IMPLEMENT_ASKING, color: "success" },
-            { label: REVISE, color: "warning" },
+            {
+              label: REVISE,
+              color: "warning",
+              feedback: "What should change? Leave empty to reply later",
+            },
           ],
         },
         { signal },
       );
-      if (choice === IMPLEMENT || choice === IMPLEMENT_ASKING) {
-        setMode(choice === IMPLEMENT ? "bypass" : "ask", ctx);
+      if (answer?.label === IMPLEMENT || answer?.label === IMPLEMENT_ASKING) {
+        setMode(answer.label === IMPLEMENT ? "bypass" : "ask", ctx);
         return reply("approved", "The user approved the plan. Plan mode is off: implement it now.");
       }
-      const feedback =
-        choice === REVISE
-          ? await ctx.ui.input("What should change?", "Leave empty to reply later", { signal })
-          : undefined;
-      return feedback?.trim()
-        ? reply("rejected", `The user wants changes to the plan: ${feedback.trim()}`)
+      return answer?.feedback
+        ? reply("rejected", `The user wants changes to the plan: ${answer.feedback}`)
         : reply("rejected", "The user did not approve the plan. Wait for their reply.", true);
     },
     renderCall({ plan }, theme) {

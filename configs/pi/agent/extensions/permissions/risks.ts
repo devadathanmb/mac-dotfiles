@@ -68,6 +68,34 @@ function riskOf(command: Command): string | undefined {
   return undefined;
 }
 
+const EFFECTS: Record<string, string> = {
+  aws: "acts on your AWS account",
+  dd: "writes straight to files or disks",
+  diskutil: "can change or erase disks",
+  doas: "runs with administrator rights",
+  nc: "opens a network connection",
+  shred: "overwrites files so they cannot be recovered",
+  sudo: "runs with administrator rights",
+  "rm -rf": "deletes files permanently",
+  "git push --force": "can overwrite commits on the remote",
+  "git push --delete": "can delete branches on the remote",
+  "git reset --hard": "discards uncommitted changes",
+  "git clean": "deletes untracked files",
+  "git checkout of files": "can discard uncommitted changes",
+  "git switch --force": "discards uncommitted changes",
+  "git restore": "discards uncommitted changes",
+  "git branch -D": "deletes a branch even if it is not merged",
+  "git stash drop": "deletes stashed changes",
+  "find -delete": "deletes everything it finds",
+  "find running rm": "deletes everything it finds",
+  "fd running rm": "deletes everything it finds",
+  [UNPARSED]: "may do anything",
+};
+
+/** What the risky action behind a label does. */
+export const effectOf = (label: string): string | undefined =>
+  label.startsWith("mkfs") ? "erases a disk" : EFFECTS[label];
+
 /** Labels for the risky actions in a Bash command. */
 export function risksInCommand(source: string): string[] {
   try {
