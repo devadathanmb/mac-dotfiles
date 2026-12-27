@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from "node:util";
 import {
   type Component,
   truncateToWidth,
@@ -38,6 +39,12 @@ export class Marked implements Component {
   }
 }
 
+/** Text without anything that could move the cursor or restyle the terminal. Keeps line breaks. */
+export const printable = (text: string) =>
+  stripVTControlCharacters(text)
+    .replaceAll("\t", "   ")
+    .replace(/[\x00-\x09\x0b-\x1f\x7f]/g, "");
+
 /** A styled line. A background is drawn across the full width, not just behind the text. */
 export type Line = string | { text: string; background: (text: string) => string };
 
@@ -62,8 +69,11 @@ export class Lines implements Component {
       const source = typeof this.source === "function" ? this.source() : this.source;
       const lines = source.flatMap((line) => {
         if (typeof line === "string") return fit(line);
-        return fit(line.text).map((part) =>
-          line.background(part + " ".repeat(Math.max(0, width - visibleWidth(part)))),
+        // The padding is drawn apart, so a style left open by a wrapped line does not reach it.
+        return fit(line.text).map(
+          (part) =>
+            line.background(part) +
+            line.background(" ".repeat(Math.max(0, width - visibleWidth(part)))),
         );
       });
       this.cache = { width, lines };

@@ -1,17 +1,16 @@
 import { homedir } from "node:os";
 import { basename, dirname, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { stripVTControlCharacters } from "node:util";
 import {
   type CodemodeToolDetails,
   formatReadLineRange,
   getLanguageFromPath,
   highlightCode,
-  renderDiff,
   type Theme,
 } from "@earendil-works/pi-coding-agent";
 import { getCapabilities, hyperlink } from "@earendil-works/pi-tui";
-import type { Line } from "./components.ts";
+import { type Line, printable } from "./components.ts";
+import { diffLines } from "./diff.ts";
 
 type Args = Record<string, unknown>;
 type Content = { type: string; text?: string };
@@ -40,15 +39,10 @@ const CALL_PREVIEW_LINES = 6;
 
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 const text = (value: unknown) => (typeof value === "string" ? value : "");
-const pathOf = (args: Args) => text(args.path) || text(args.file_path);
-
-/** Tool output without anything that could move the cursor or restyle the terminal. */
-export function plainLines(value: string): string[] {
-  const plain = stripVTControlCharacters(value)
-    .replaceAll("\t", "   ")
-    .replace(/[\x00-\x09\x0b-\x1f\x7f]/g, "");
-  return plain.trimEnd().split("\n");
-}
+const plainLines = (value: string) => printable(value).trimEnd().split("\n");
+/** An argument that has to fit in the title row. */
+const inline = (value: unknown) => plainLines(text(value)).join(" ");
+const pathOf = (args: Args) => inline(args.path) || inline(args.file_path);
 
 const outputLines = (content: Content[]) =>
   plainLines(
@@ -134,7 +128,7 @@ const shell = (title: string): Presenter => ({
 const search = (title: string, noun: string, detail: (args: Args) => string): Presenter => ({
   title: () => title,
   detail: ({ args, cwd }) =>
-    [detail(args), displayPath(text(args.path), cwd)].filter(Boolean).join(" in "),
+    [detail(args), displayPath(inline(args.path), cwd)].filter(Boolean).join(" in "),
   body(result, view) {
     const lines = outputLines(result.content).filter(Boolean);
     return summaryBody(result, view, `Found ${plural(lines.length, noun)}`, () =>
@@ -189,22 +183,6 @@ const write: Presenter = {
   },
 };
 
-/** Tint a changed line of Pi's diff, and mark its changed words with the diff's color. */
-export function diffLine(line: string, theme: Theme): Line {
-  const [, color, gutter, content] = /^(\x1b\[[\d;]*m)([+-]\s*\d* )(.*)$/.exec(line) ?? [];
-  if (!color || !gutter || content === undefined) return line;
-  const text = theme.getFgAnsi("text");
-  // Pi inverts changed words, which is hard to read on a tinted line.
-  const words = content
-    .replaceAll("\x1b[7m", `\x1b[1m${color}`)
-    .replaceAll("\x1b[27m", `\x1b[22m${text}`);
-  const background = gutter.startsWith("+") ? "toolSuccessBg" : "toolErrorBg";
-  return {
-    text: color + gutter + text + words,
-    background: (part) => theme.bg(background, part),
-  };
-}
-
 const edit: Presenter = {
   title: () => "Edit",
   detail: ({ args, cwd }) => displayPath(pathOf(args), cwd),
@@ -216,13 +194,7 @@ const edit: Presenter = {
     const summary = `Added ${plural(count("+"), "line")}, removed ${plural(count("-"), "line")}`;
     return [
       view.theme.fg("toolOutput", summary),
-      ...preview(
-        renderDiff(diff)
-          .split("\n")
-          .map((line) => diffLine(line, view.theme)),
-        DIFF_PREVIEW_LINES,
-        view,
-      ),
+      ...preview(diffLines(diff, pathOf(view.args), view.theme), DIFF_PREVIEW_LINES, view),
     ];
   },
 };
@@ -277,7 +249,7 @@ export const presenters: Record<string, Presenter | undefined> = {
   write,
   edit,
   codemode,
-  grep: search("Grep", "line", (args) => text(args.pattern)),
-  find: search("Find", "file", (args) => text(args.pattern)),
+  grep: search("Grep", "line", (args) => inline(args.pattern)),
+  find: search("Find", "file", (args) => inline(args.pattern)),
   ls: search("List", "item", () => ""),
 };

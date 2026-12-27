@@ -3,9 +3,12 @@
 Compact, Claude Code-style presentation for Pi.
 
 - **Tool rows** (`rows.ts`, `tools.ts`): one `● Title(detail)` line with the result under `⎿`.
-  Output is cut to a short preview; `Ctrl+O` or a click expands it. Diffs are always shown, with
-  changed lines on the theme's `toolSuccessBg` and `toolErrorBg`.
+  Output is cut to a short preview; `Ctrl+O` or a click expands it.
   The dot is gray while a call runs, green on success, and red on failure. Calls over a second show their time.
+- **Diffs** (`diff.ts`): edits are always shown, with syntax colors from Pi's bundled highlighter.
+  Changed lines sit on the theme's `toolSuccessBg` and `toolErrorBg`, with changed words marked in
+  a stronger tint. Highlighting only sees the lines in the diff, so one that starts inside a
+  multi-line string or comment can be colored as code.
 - **Header** (`header.ts`): version and the main keys.
 - **Input** (`editor.ts`): Pi's editor with a `❯` prompt.
 - **Working indicator** (`working.ts`): a pulsing glyph with the time, output tokens and thinking of

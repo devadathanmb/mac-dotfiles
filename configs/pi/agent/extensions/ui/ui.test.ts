@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { stripVTControlCharacters } from "node:util";
+import { initTheme } from "@earendil-works/pi-coding-agent";
+import { parseColor, visibleWidth } from "@earendil-works/pi-tui";
 import { Lines, Marked } from "./components.ts";
+import { changedWords, diffLines } from "./diff.ts";
 import { PromptEditor } from "./editor.ts";
 import { toolRow } from "./rows.ts";
-import { diffLine, mainArgument } from "./tools.ts";
+import { mainArgument } from "./tools.ts";
 import { formatElapsed, formatTokens, registerWorkingIndicator } from "./working.ts";
 
 const theme = { fg: (_color: string, text: string) => text, bold: (text: string) => text } as never;
@@ -116,6 +119,8 @@ test("malformed arguments and output cannot break a row", () => {
   }
   const [, line] = draw("bash", { args: { command: "x" }, output: "\x1b[2J\x1b[31mred\rover\x07" });
   assert.equal(line, "   ⎿  redover");
+  const [title] = draw("grep", { args: { pattern: "a\n\x1b[2Jb", path: "c\r\td" } });
+  assert.equal(title, " ● Grep(a b in c   d)");
   for (let width = 12; width < 40; width++)
     draw("bash", {
       args: { command: "模型 😀 ".repeat(20) },
@@ -143,24 +148,58 @@ test("tools without a presenter keep their renderer inside the frame", () => {
 
 test("backgrounds fill the width, also behind wrapped lines", () => {
   const line = { text: "one two", background: (text: string) => `[${text}]` };
-  assert.deepEqual(new Lines([line, "x"], { wrap: true }).render(5), ["[one  ]", "[two  ]", "x"]);
-  assert.deepEqual(new Lines([line], { wrap: false }).render(9), ["[one two  ]"]);
+  assert.deepEqual(new Lines([line, "x"], { wrap: true }).render(5), [
+    "[one][  ]",
+    "[two][  ]",
+    "x",
+  ]);
+  assert.deepEqual(new Lines([line], { wrap: false }).render(9), ["[one two][  ]"]);
 });
 
-test("changed diff lines are tinted and keep their changed words visible", () => {
-  const plain = "\x1b[37m";
+test("diffs have syntax colors, tinted lines and marked words", () => {
+  initTheme("dark");
+  const color = parseColor("#808080");
   const diffTheme = {
-    bg: (color: string, text: string) => `[${color}]${text}`,
-    getFgAnsi: () => plain,
+    fg: (name: string, text: string) => "<" + name + ">" + text,
+    bg: (name: string, text: string) => (text ? "[" + name + "]" + text : ""),
+    getBgAnsi: () => "\x1b[48;5;1m",
+    getColorMode: () => "256color",
+    colors: {
+      toolSuccessBg: color,
+      toolErrorBg: color,
+      toolDiffAdded: color,
+      toolDiffRemoved: color,
+    },
   } as never;
-  const paint = (line: string) =>
-    new Lines([diffLine(line, diffTheme)], { wrap: false }).render(11);
-  const green = "\x1b[38;5;2m";
-  assert.deepEqual(paint(`${green}+ 8 say \x1b[7mhi\x1b[27m!\x1b[39m`), [
-    `[toolSuccessBg]${green}+ 8 ${plain}say \x1b[1m${green}hi\x1b[22m${plain}!\x1b[39m`,
+  const diff = ["    ...", " 7 let a = 1", "-8 say(hi)", "+8 say(bye)", "+9 "].join("\n");
+  const paint = (path: string) =>
+    new Lines(diffLines(diff, path, diffTheme), { wrap: false }).render(60);
+  const visible = (lines: readonly string[]) =>
+    lines.map((line) => stripVTControlCharacters(line).replace(/(\[\w+\])? *$/, ""));
+  const lines = paint("a.swift");
+  assert.deepEqual(visible(lines), [
+    "<toolDiffContext>    ...",
+    "<toolDiffContext> 7 let a = 1",
+    "[toolErrorBg]<toolDiffRemoved>-8 say(hi)",
+    "[toolSuccessBg]<toolDiffAdded>+8 say(bye)",
+    "[toolSuccessBg]<toolDiffAdded>+9 ",
   ]);
-  assert.match(paint(`${green}-8 x\x1b[39m`)[0]!, /^\[toolErrorBg\].* {2}$/);
-  assert.deepEqual(paint(`${green} 7 same\x1b[39m`), [`${green} 7 same\x1b[39m`]);
+  assert.match(lines[1]!, /\x1b\[38;[\d;]+mlet\x1b\[39m/);
+  assert.match(lines[3]!, /\x1b\[48;5;\d+mbye\x1b\[48;5;1m/);
+});
+
+test("diffs mark the words that changed, unless the line was rewritten", () => {
+  const changed = (before: string, after: string) =>
+    changedWords(before, after).map((ranges, side) =>
+      ranges.map(({ start, end }) => [before, after][side]!.slice(start, end)),
+    );
+  assert.deepEqual(changed("  )", "  ) { EmptyView() }"), [[], ["{ EmptyView() }"]]);
+  assert.deepEqual(changed("let a = foo(1)", "let b = foo(2)"), [
+    ["a", "1"],
+    ["b", "2"],
+  ]);
+  assert.deepEqual(changed("x", "  x"), [[], ["  "]]);
+  assert.deepEqual(changed("return cached", "throw new Error(message)"), [[], []]);
 });
 
 test("the prompt sits in the editor's padding", () => {
