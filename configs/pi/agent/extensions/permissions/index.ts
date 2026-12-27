@@ -11,16 +11,22 @@ const isMode = (value: unknown): value is Mode => MODES.includes(value as Mode);
 
 // The environment keeps the mode across /new and /reload, and passes it to nested Pi processes.
 const MODE_VARIABLE = "PI_PERMISSION_MODE";
-const currentMode = (): Mode => {
-  const mode = process.env[MODE_VARIABLE];
+const PREVIOUS_MODE_VARIABLE = "PI_PERMISSION_MODE_BEFORE_PLAN";
+const readMode = (variable: string): Mode => {
+  const mode = process.env[variable];
   return isMode(mode) ? mode : "bypass";
 };
+const currentMode = () => readMode(MODE_VARIABLE);
 
 const ALLOW_ONCE = "Allow once";
 const ALLOW_SESSION = "Allow for this session";
 const DENY = "Deny";
 
 const SHELL_TOOLS = ["bash", "powershell"];
+
+/** Show characters that could disguise a command in the prompt: controls and text direction marks. */
+const revealed = (text: string) =>
+  text.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "\ufffd");
 
 function findSecret(
   input: Record<string, unknown>,
@@ -47,7 +53,6 @@ function showMode(ctx: ExtensionContext): void {
 
 export default function (pi: ExtensionAPI) {
   const allowed = new Set<string>();
-  let modeBeforePlan: Mode = "bypass";
 
   /** Show the mode, and offer the plan tool only while it is of use. */
   function applyMode(ctx: ExtensionContext): void {
@@ -62,7 +67,7 @@ export default function (pi: ExtensionAPI) {
 
   function setMode(mode: Mode, ctx: ExtensionContext): void {
     const previous = currentMode();
-    if (mode === "plan" && previous !== "plan") modeBeforePlan = previous;
+    if (mode === "plan" && previous !== "plan") process.env[PREVIOUS_MODE_VARIABLE] = previous;
     process.env[MODE_VARIABLE] = mode;
     applyMode(ctx);
   }
@@ -109,7 +114,7 @@ export default function (pi: ExtensionAPI) {
       if (task) {
         setMode("plan", ctx);
         pi.sendUserMessage(task, ctx.isIdle() ? undefined : { deliverAs: "followUp" });
-      } else setMode(currentMode() === "plan" ? modeBeforePlan : "plan", ctx);
+      } else setMode(currentMode() === "plan" ? readMode(PREVIOUS_MODE_VARIABLE) : "plan", ctx);
     },
   });
 
@@ -154,7 +159,7 @@ export default function (pi: ExtensionAPI) {
       };
 
     const question = mode === "plan" ? "Plan mode is read-only. Allow" : "Allow";
-    const detail = String(input.command ?? JSON.stringify(input, null, 2));
+    const detail = revealed(String(input.command ?? JSON.stringify(input, null, 2)));
     const choice = await ctx.ui.select(
       `${question} ${summary}?\n\n${detail}`,
       [ALLOW_ONCE, ALLOW_SESSION, DENY],

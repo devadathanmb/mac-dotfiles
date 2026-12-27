@@ -11,10 +11,14 @@ type Tool = {
   execute(...args: unknown[]): Promise<{ content: { text: string }[]; terminate: boolean }>;
 };
 
-const startMode = process.env.PI_PERMISSION_MODE;
+const VARIABLES = ["PI_PERMISSION_MODE", "PI_PERMISSION_MODE_BEFORE_PLAN"];
+const startValues = VARIABLES.map((name) => process.env[name]);
 afterEach(() => {
-  if (startMode === undefined) delete process.env.PI_PERMISSION_MODE;
-  else process.env.PI_PERMISSION_MODE = startMode;
+  VARIABLES.forEach((name, index) => {
+    const value = startValues[index];
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  });
 });
 
 /** Load the extension into a fake Pi in which the user gives the queued answers. */
@@ -100,6 +104,11 @@ test("reading commands need no approval in plan mode", () => {
     "python3 --version",
     "timeout 5 rg foo",
     "fd -e ts | xargs wc -l",
+    "git branch --show-current 2>/dev/null; git remote -v 2>&1",
+    "git tag -l 'v*'; git branch --contains abc",
+    "uniq -c a; xxd -l 64 a",
+    "sed 's/how/now/' a",
+    "yq -o json . a.yml",
   ])
     assert.deepEqual(changesInCommand(command), [], command);
 });
@@ -114,11 +123,19 @@ test("anything else is named", () => {
     ["git branch topic", "git branch"],
     ["git stash", "git stash"],
     ["git config user.name x", "git config"],
+    ["git config user.name john.doe", "git config"],
     ["git diff --output=x", "git diff"],
     ["git reset --hard", "git reset --hard", "git reset"],
     ["sed -i '' s/a/b/ x", "sed"],
     ["find . -name x -delete", "find -delete", "find"],
     ["fd x -x touch", "fd"],
+    ["fd x -Hx touch", "fd"],
+    ["sed -n 'w b' a", "sed"],
+    ["sed 's/a/b/w c' a", "sed"],
+    ["awk -i inplace '{print}' a", "awk"],
+    ["yq -s .name a.yml", "yq"],
+    ["uniq a b", "uniq"],
+    ["> a", "writing to a file"],
     ["awk '{print > \"b\"}' a", "awk"],
     ["gh pr merge 12", "gh pr merge"],
     ["gh api repos/a/b", "gh api repos/a/b"],
@@ -187,6 +204,21 @@ test("/plan starts a task or returns to the earlier mode", () => {
   assert.deepEqual(pi.sent, [["fix the footer", undefined]]);
   pi.run("plan");
   assert.equal(process.env.PI_PERMISSION_MODE, "ask");
+});
+
+test("the earlier mode survives a new session", () => {
+  const pi = load({ mode: "ask" });
+  pi.run("plan");
+  const next = load({ mode: "plan" });
+  next.run("plan");
+  assert.equal(process.env.PI_PERMISSION_MODE, "ask");
+});
+
+test("the prompt reveals characters that could disguise a command", async () => {
+  const pi = load({ mode: "ask" });
+  pi.answers.push("Deny");
+  await pi.bash("rm -rf x\r\x1b[2Kls \u202eab\nls");
+  assert.match(pi.questions[0]!, /rm -rf x\ufffd\ufffd\[2Kls \ufffdab\nls$/);
 });
 
 test("--plan applies at startup, not to later sessions", () => {

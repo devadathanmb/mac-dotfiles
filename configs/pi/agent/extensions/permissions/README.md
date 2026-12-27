@@ -27,7 +27,7 @@ also ask, unless their server marks them as read-only.
 - `risks.ts`: what ask mode asks about.
 - `readonly.ts`: which commands only read, for plan mode. Unknown programs ask.
 - `shell.ts`: splits a Bash script into commands and words, including scripts passed to
-  `bash -c`, `eval` and heredocs.
+  `bash -c`, `eval`, heredocs and herestrings.
 
 This stops an agent from reading secrets or changing files by accident. It is not a sandbox: a
 script file, a recursive search of a parent folder, or a program that loads its

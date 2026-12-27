@@ -1,7 +1,14 @@
 /** One shell word after quote removal. Literal dollar signs are kept as "\$". */
-export type Word = { text: string; quoted: boolean; glob: boolean };
+export type Word = {
+  text: string;
+  quoted: boolean;
+  glob: boolean;
+  /** Set for the target of a redirect, which is not an argument of the program. */
+  redirect?: boolean;
+};
 export type Command = {
   words: Word[];
+  /** Text passed as input, from "<<" and "<<<". */
   heredocs: string[];
   /** Whether output is redirected to a file. */
   writes: boolean;
@@ -11,6 +18,7 @@ type Heredoc = { delimiter: string; expands: boolean; stripTabs: boolean; comman
 
 const newCommand = (): Command => ({ words: [], heredocs: [], writes: false });
 const literal = (text: string) => text.replaceAll("$", "\\$");
+const unescaped = (text: string) => text.replaceAll("\\$", "$");
 
 /**
  * Splits a Bash script into simple commands, including those nested in
@@ -24,7 +32,7 @@ class Parser {
   private command = newCommand();
   private word: Word | undefined;
   private heredocOperator: { stripTabs: boolean } | undefined;
-  private outputOperator: string | undefined;
+  private redirectOperator: string | undefined;
   private pendingHeredocs: Heredoc[] = [];
 
   constructor(source: string) {
@@ -89,11 +97,13 @@ class Parser {
   }
 
   private parseRedirect(rest: string): void {
+    // Digits that touch the operator are a file descriptor, as in "2>".
+    if (this.word && !this.word.quoted && /^\d+$/.test(this.word.text)) this.word = undefined;
     this.endWord();
     const operator = /^(?:<<<|<<-?|<>|[<>]&|>>|>\||[<>])/.exec(rest)![0];
     this.position += operator.length;
     if (/^<<-?$/.test(operator)) this.heredocOperator = { stripTabs: operator === "<<-" };
-    else if (operator.includes(">")) this.outputOperator = operator;
+    else this.redirectOperator = operator;
   }
 
   private parseWordPart(char: string): void {
@@ -175,13 +185,13 @@ class Parser {
   }
 
   private parseSubstitution(): void {
-    const { command, word, heredocOperator, outputOperator } = this;
+    const { command, word, heredocOperator, redirectOperator } = this;
     this.command = newCommand();
     this.word = undefined;
     this.heredocOperator = undefined;
-    this.outputOperator = undefined;
+    this.redirectOperator = undefined;
     this.parseList(true);
-    Object.assign(this, { command, word, heredocOperator, outputOperator });
+    Object.assign(this, { command, word, heredocOperator, redirectOperator });
     this.append("$()");
   }
 
@@ -228,11 +238,17 @@ class Parser {
       });
       this.heredocOperator = undefined;
     } else {
-      if (this.outputOperator) this.command.writes ||= !isDiscarded(this.word, this.outputOperator);
-      this.outputOperator = undefined;
+      if (this.redirectOperator) this.addRedirect(this.word, this.redirectOperator);
+      this.redirectOperator = undefined;
       this.command.words.push(this.word);
     }
     this.word = undefined;
+  }
+
+  private addRedirect(word: Word, operator: string): void {
+    word.redirect = true;
+    if (operator === "<<<") this.command.heredocs.push(unescaped(word.text));
+    else if (operator.includes(">")) this.command.writes ||= !isDiscarded(word, operator);
   }
 
   private endCommand(): void {
@@ -249,33 +265,34 @@ const isDiscarded = ({ text }: Word, operator: string) =>
 
 const SHELL = /^(?:ba|da|fi|k|z)?sh$/;
 
-/** The script a command hands to another shell, as in "bash -c '…'", eval and "sh <<EOF". */
+/** The script a command hands to another shell, as in "bash -c '…'", eval, "sh <<EOF" and "sh <<<". */
 function nestedScript(command: Command): string | undefined {
   const program = programOf(command);
   if (!program) return undefined;
-  const args = program.args.map(({ text }) => text.replaceAll("\\$", "$"));
+  const args = program.args.map(({ text }) => unescaped(text));
   if (program.name === "eval") return args.join(" ");
   if (!SHELL.test(program.name)) return undefined;
   const flag = args.findIndex((arg) => /^-\w*c$/.test(arg));
   return flag < 0 ? command.heredocs.join("\n") : args[flag + 1];
 }
 
+/** A command followed by those of the script it hands to another shell. */
+export function withNested(command: Command): Command[] {
+  const script = nestedScript(command);
+  return script ? [command, ...parseShell(script)] : [command];
+}
+
 /**
- * The simple commands in a script, each followed by those of the script it hands to another shell.
+ * The simple commands in a script, including those of scripts it hands to other shells.
  * Throws a SyntaxError when quotes or substitutions are unterminated.
  */
 export function parseShell(source: string): Command[] {
-  return new Parser(source).parseScript().flatMap((command) => {
-    const script = nestedScript(command);
-    return script ? [command, ...parseShell(script)] : [command];
-  });
+  return new Parser(source).parseScript().flatMap(withNested);
 }
 
 const PREFIXES = new Set([
   "!",
-  "%",
   "{",
-  "{}",
   "builtin",
   "caffeinate",
   "command",
@@ -297,12 +314,29 @@ const PREFIXES = new Set([
   "xargs",
 ]);
 
-/** Options, assignments, and the durations and signals that wrappers such as timeout take. */
-const PREFIX_ARGUMENT = /^(?:-|\w+=|\d+(?:\.\d+)?[smhd]?$|(?:SIG)?(?:HUP|INT|KILL|TERM)$)/;
+/** Options, assignments, and the durations that wrappers such as timeout take. */
+const PREFIX_ARGUMENT = /^(?:-|\w+=|\d+(?:\.\d+)?[smhd]?$)/;
 
-/** The program a command runs and its arguments, ignoring assignments and wrappers. */
-export function programOf({ words }: Command): { name: string; args: Word[] } | undefined {
-  const start = words.findIndex(({ text }) => !PREFIXES.has(text) && !PREFIX_ARGUMENT.test(text));
-  const [program, ...args] = start < 0 ? [] : words.slice(start);
+/** Wrapper options whose value is the next word. */
+const VALUE_OPTIONS: Record<string, RegExp> = {
+  env: /^-[CSu]$/,
+  exec: /^-a$/,
+  nice: /^-n$/,
+  timeout: /^-[ks]$/,
+  xargs: /^-[EIJLPRSdns]$/,
+};
+
+/** The program a command runs and its arguments, ignoring redirects, assignments and wrappers. */
+export function programOf(command: Command): { name: string; args: Word[] } | undefined {
+  const words = command.words.filter(({ redirect }) => !redirect);
+  let wrapper = "";
+  let start = 0;
+  for (; start < words.length; start++) {
+    const { text } = words[start]!;
+    if (PREFIXES.has(text)) wrapper = text;
+    else if (VALUE_OPTIONS[wrapper]?.test(text)) start++;
+    else if (!PREFIX_ARGUMENT.test(text)) break;
+  }
+  const [program, ...args] = words.slice(start);
   return program && { name: program.text.split("/").at(-1)!, args };
 }

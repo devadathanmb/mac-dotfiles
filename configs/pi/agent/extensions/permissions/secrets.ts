@@ -81,10 +81,21 @@ function reaches(path: string, secret: Secret, glob: boolean): boolean {
   });
 }
 
-function isSecret(path: string, glob: boolean, home: string): boolean {
-  const forms = glob ? [path] : withRealPath(path);
-  if (forms.some((form) => KEY_FILE.test(form) && (glob || existsSync(form)))) return true;
-  return secrets(home).some((secret) => forms.some((form) => reaches(form, secret, glob)));
+/** A check for secret paths. It remembers its answers, because long scripts repeat many words. */
+function secretCheck(home: string): (path: string, glob: boolean) => boolean {
+  const known = secrets(home);
+  const answers = new Map<string, boolean>();
+  const isSecret = (path: string, glob: boolean) => {
+    const forms = glob ? [path] : withRealPath(path);
+    if (forms.some((form) => KEY_FILE.test(form) && (glob || existsSync(form)))) return true;
+    return known.some((secret) => forms.some((form) => reaches(form, secret, glob)));
+  };
+  return (path, glob) => {
+    const key = `${glob}:${path}`;
+    const answer = answers.get(key) ?? isSecret(path, glob);
+    answers.set(key, answer);
+    return answer;
+  };
 }
 
 /** Whether a path names an existing .env file, which holds a project's credentials. */
@@ -113,23 +124,30 @@ function expandBraces(text: string): string[] {
 }
 
 /** Paths a word may name: "x", "--flag=x", "NAME=x" and curl's "@x" all name x. */
-function pathsIn(word: Word, directories: string[], home: string): string[] {
+function pathsIn(word: Word, directories: Iterable<string>, home: string): string[] {
   return (word.glob ? expandBraces(word.text) : [word.text]).flatMap((text) => {
     const value = text
       .replace(/^(?:-{0,2}[\w.-]+=)?@?/, "")
       .replace(/(?<!\\)\$(?:HOME\b|\{HOME\})/g, () => home);
-    return value ? directories.map((directory) => resolve(directory, value)) : [];
+    if (!value) return [];
+    return Array.from(directories, (directory) =>
+      resolve(
+        directory,
+        value.replace(/(?<!\\)\$(?:PWD\b|\{PWD\})/g, () => directory),
+      ),
+    );
   });
 }
 
 function secretInWords(commands: Command[], cwd: string, home: string): string | undefined {
   // A path may be relative to any directory the script has changed into.
-  const directories = [cwd];
+  const directories = new Set([cwd]);
+  const isSecret = secretCheck(home);
   for (const command of commands) {
     for (const [index, word] of command.words.entries()) {
       const reachesSecret = pathsIn(word, directories, home).some(
         (path) =>
-          isSecret(path, word.glob, home) ||
+          isSecret(path, word.glob) ||
           (isEnvFile(path, word.glob) && !loadsEnvFile(command, index)),
       );
       if (reachesSecret) return word.text.replaceAll("\\$", "$");
@@ -143,7 +161,8 @@ function secretInWords(commands: Command[], cwd: string, home: string): string |
     const program = programOf(command);
     const target = program?.args.find(({ text }) => !text.startsWith("-"));
     if (program && /^(?:cd|pushd)$/.test(program.name)) {
-      directories.push(...(target ? pathsIn(target, directories, home) : [home]));
+      for (const path of target ? pathsIn(target, directories, home) : [home])
+        directories.add(path);
     }
   }
   return undefined;
@@ -166,5 +185,5 @@ export function secretInPath(path: string, cwd: string, home = homedir()): strin
     ? fileURLToPath(path)
     : path.replace(/^~(?=\/|$)/, () => home);
   const absolute = resolve(cwd, plain);
-  return isSecret(absolute, false, home) || isEnvFile(absolute, false) ? path : undefined;
+  return secretCheck(home)(absolute, false) || isEnvFile(absolute, false) ? path : undefined;
 }

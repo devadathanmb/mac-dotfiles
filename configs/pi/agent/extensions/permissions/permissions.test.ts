@@ -69,6 +69,9 @@ const blocked: string[] = [
   "cp .env /tmp/x",
   "bash -c 'cat .env'",
   "timeout 5 cat .env",
+  "cat $PWD/.env",
+  'cat "${PWD}/.env"',
+  "bash <<< 'cat ~/.ssh/nope'",
 ];
 const allowed: string[] = [
   'git commit -m "docs: explain ~/.ssh/config setup"',
@@ -115,6 +118,14 @@ test("globs are resolved against the session directory", () => {
   assert.ok(secretInCommand("cat config", join(home, ".ssh"), home));
 });
 
+test("long scripts are checked quickly", () => {
+  const script = "bash <<'EOF'\n" + "echo hello world $x\n".repeat(5000) + "EOF";
+  const start = performance.now();
+  assert.equal(secretInCommand(script, cwd, home), undefined);
+  // It takes about 30 ms, and took over 2 s when every word was looked up again.
+  assert.ok(performance.now() - start < 1000);
+});
+
 test("file tools", () => {
   for (const path of [
     "~/.ssh/id",
@@ -152,6 +163,11 @@ test("ask mode names the risk", () => {
     ["x=$(sudo id)", "sudo"],
     ["git push --force-with-lease", "git push --force"],
     ["git push -u origin x"],
+    ["git push origin --delete x", "git push --delete"],
+    ["git push origin :x", "git push --delete"],
+    ["git push origin fix-delete"],
+    ["git switch --discard-changes x", "git switch --force"],
+    ["git switch -c x"],
     ["rg aws src"],
     ["timeout 5 rm -rf x", "rm -rf"],
     ["timeout -s KILL 1.5m nice -n 5 rm -rf x", "rm -rf"],
@@ -164,6 +180,14 @@ test("ask mode names the risk", () => {
     ["find . -exec rm {} \\;", "find running rm"],
     ["fd log -x rm -rf", "rm -rf"],
     ["find . -name delete"],
+    ["find . -regex x -exec rm {} \\;", "find running rm"],
+    ["find . -exec sh -c 'rm -rf x' \\;", "rm -rf"],
+    ["fd log -Hx rm", "fd running rm"],
+    ["2>/dev/null rm -rf x", "rm -rf"],
+    ["> log rm -rf x", "rm -rf"],
+    ["bash <<< 'rm -rf x'", "rm -rf"],
+    ["env -u A rm -rf x", "rm -rf"],
+    ["fd -0 | xargs -0 -I FILE rm -rf FILE", "rm -rf"],
     ["git push origin +main", "git push --force"],
     ["git -C push status"],
     ["git -C x -c a=b reset --hard HEAD~1", "git reset --hard"],

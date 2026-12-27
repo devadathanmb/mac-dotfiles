@@ -13,15 +13,21 @@ const READERS = new Set(
 const KEYWORDS = new Set(["break", "case", "continue", "done", "esac", "fi", "for", "}"]);
 
 const WRITE_ARGUMENTS: Record<string, RegExp> = {
-  awk: /[>|]|system\s*\(/,
-  fd: /^(?:-[xX]|--exec)/,
+  awk: /[>|]|system\s*\(|^-[fi]|^--(?:file|include)/,
+  fd: /^(?:-\w*[xX]|--exec)/,
   find: /^-(?:delete|exec|execdir|ok|okdir|fls|fprint)/,
-  rg: /^--pre(?:=|$)/,
-  sed: /^(?:-[a-zA-Z]*i|--in-place)/,
+  less: /^(?:-[oO]|--log-file)/i,
+  rg: /^--(?:pre|hostname-bin)(?:=|$)/,
+  // Besides its options, sed's "w" command writes, as in "/x/w file" and "s/a/b/w file".
+  sed: /^(?:-[a-zA-Z]*[fi]|--(?:in-place|file))|(?:^|[^a-zA-Z\\])[gpmIi\d]*w\s+\S/,
   sort: /^(?:-\w*o|--output)/,
   tree: /^-o/,
-  yq: /^(?:-\w*i|--inplace)/,
+  // The letters after -o and -p name a format.
+  yq: /^(?:-[^\Wop]*[is]|--(?:inplace|split))/,
 };
+
+/** Programs that write to their second file argument. */
+const COPIERS = new Set(["uniq", "xxd"]);
 
 const GIT_READERS = new Set(
   `blame cat-file check-ignore describe diff diff-tree for-each-ref grep log ls-files ls-remote
@@ -48,9 +54,15 @@ const LISTS: Record<string, RegExp> = {
   pnpm: /^(?:info|list|ls|outdated|view|why)$/,
 };
 
+/** Flags that make "git branch" and "git tag" list, whatever patterns or commits follow. */
+const GIT_LIST_FLAG = /^(?:-l|--(?:list|contains|no-contains|merged|no-merged|points-at))$/;
+
 function readsGit(name: string, args: string[]): boolean {
   if (args.some((arg) => arg.startsWith("--output"))) return false;
   if (GIT_READERS.has(name)) return true;
+  if ((name === "branch" || name === "tag") && GIT_LIST_FLAG.test(args[0] ?? "")) return true;
+  // A second dotted word is a value to store, as in "git config user.name john.doe".
+  if (name === "config" && args.filter((arg) => /^[^-].*\./.test(arg)).length > 1) return false;
   const list = GIT_LISTS[name];
   if (!list || !args.every((arg) => list.test(arg))) return false;
   // "git stash" alone saves changes, and "git config key" alone reads one.
@@ -80,8 +92,9 @@ function changeOf(command: Command): string | undefined {
       const group = words.slice(0, name === "gh" ? 2 : 1).join(" ");
       return list.test(group) || list.test(words[0] ?? "") ? undefined : `${name} ${group}`.trim();
     }
-    const reads = READERS.has(name) && !args.some((arg) => WRITE_ARGUMENTS[name]?.test(arg));
-    return reads ? undefined : name;
+    if (!READERS.has(name) || args.some((arg) => WRITE_ARGUMENTS[name]?.test(arg))) return name;
+    const files = args.filter((arg) => !/^(?:-.+|\d+|0x[\da-f]+)$/i.test(arg));
+    return COPIERS.has(name) && files.length > 1 ? name : undefined;
   };
   return label() ?? (command.writes ? "writing to a file" : undefined);
 }

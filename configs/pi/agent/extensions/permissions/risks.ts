@@ -1,10 +1,10 @@
-import { type Command, parseShell, programOf, type Word } from "./shell.ts";
+import { type Command, parseShell, programOf, withNested, type Word } from "./shell.ts";
 
 /** Programs that ask first in ask mode. aws and nc match permissions.ask in Claude Code. */
 const RISKY_PROGRAMS = new Set(["aws", "dd", "diskutil", "doas", "nc", "shred", "sudo"]);
 
-/** Flags of find and fd that run the rest of their arguments as a command. */
-const EXEC_FLAG = /^(?:-exec|-execdir|-ok|-okdir|-x|-X|--exec|--exec-batch)$/;
+/** Flags that run the rest of the arguments as a command. fd also takes them in a group, as in "-Hx". */
+const EXEC_FLAGS = { find: /^-(?:exec|execdir|ok|okdir)$/, fd: /^(?:-\w*[xX]|--exec(?:-batch)?)$/ };
 
 export const UNPARSED = "a command that could not be parsed";
 
@@ -23,13 +23,16 @@ function gitRisk(words: Word[]): string | undefined {
   const has = (pattern: RegExp) => args.some((arg) => pattern.test(arg));
   switch (name) {
     case "push":
-      return has(/^(?:-\w*f|--force|\+)/) ? "git push --force" : undefined;
+      if (has(/^(?:-\w*f|--force|\+)/)) return "git push --force";
+      return has(/^(?:-\w*d\w*|--(?:delete|mirror|prune)|:.+)$/) ? "git push --delete" : undefined;
     case "reset":
       return has(/^--hard$/) ? "git reset --hard" : undefined;
     case "clean":
       return has(/^(?:-\w*f|--force)/) ? "git clean" : undefined;
     case "checkout":
       return has(/^(?:--|\.|-f|--force)$/) ? "git checkout of files" : undefined;
+    case "switch":
+      return has(/^(?:-\w*f\w*|--force|--discard-changes)$/) ? "git switch --force" : undefined;
     case "restore":
       return has(/^(?:-S|--staged)$/) && !has(/^(?:-W|--worktree)$/) ? undefined : "git restore";
     case "branch":
@@ -41,12 +44,16 @@ function gitRisk(words: Word[]): string | undefined {
   }
 }
 
-function findRisk(name: string, args: Word[]): string | undefined {
+function findRisk(name: "find" | "fd", args: Word[]): string | undefined {
   if (name === "find" && args.some(({ text }) => text === "-delete")) return "find -delete";
-  const exec = args.findIndex(({ text }) => EXEC_FLAG.test(text));
-  if (exec < 0) return undefined;
-  const command = { words: args.slice(exec + 1), heredocs: [], writes: false };
-  return riskOf(command) ?? (programOf(command)?.name === "rm" ? `${name} running rm` : undefined);
+  const commands = args.flatMap(({ text }, index) =>
+    EXEC_FLAGS[name].test(text)
+      ? withNested({ words: args.slice(index + 1), heredocs: [], writes: false })
+      : [],
+  );
+  const risk = commands.map(riskOf).find(Boolean);
+  const removes = commands.some((command) => programOf(command)?.name === "rm");
+  return risk ?? (removes ? `${name} running rm` : undefined);
 }
 
 function riskOf(command: Command): string | undefined {
