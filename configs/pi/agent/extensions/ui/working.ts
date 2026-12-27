@@ -9,7 +9,9 @@ const DURATION_ENTRY = "ui-run-duration";
 
 export function formatElapsed(ms: number): string {
   const seconds = Math.floor(ms / 1000);
-  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes >= 60) return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+  return minutes ? `${minutes}m ${seconds % 60}s` : `${seconds}s`;
 }
 
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
@@ -17,16 +19,27 @@ export const formatTokens = (count: number) => compact.format(count).toLowerCase
 
 /**
  * Show a pulsing glyph, and the run's time, output tokens and thinking, while the agent works.
+ * The clock stops while a prompt waits for the user.
  * Longer runs leave their duration in the transcript.
  */
 export function registerWorkingIndicator(pi: ExtensionAPI): void {
   let timer: NodeJS.Timeout | undefined;
+  let update = () => {};
   let startedAt = 0;
+  let waitedMs = 0;
+  let waitingSince: number | undefined;
   let finishedTokens = 0;
   let streamedChars = 0;
   let thinkingSince: number | undefined;
   let thoughtMs = 0;
 
+  const elapsed = () => (waitingSince ?? Date.now()) - startedAt - waitedMs;
+  const showGlyph = ({ ui }: ExtensionContext) =>
+    ui.setWorkingIndicator(
+      waitingSince === undefined
+        ? { frames: GLYPHS.map((glyph) => ui.theme.fg("accent", glyph)), intervalMs: 120 }
+        : { frames: [ui.theme.fg("warning", "●")] },
+    );
   const stop = () => {
     clearInterval(timer);
     timer = undefined;
@@ -47,32 +60,46 @@ export function registerWorkingIndicator(pi: ExtensionAPI): void {
   // Retries and queued messages start further runs, so the clock runs until the agent settles.
   pi.on("agent_start", (_event, ctx: ExtensionContext) => {
     if (timer) return;
+    finishedTokens = streamedChars = thoughtMs = waitedMs = 0;
+    thinkingSince = waitingSince = undefined;
     // Set for each run, because the frames keep the colors of the theme they were made with.
-    ctx.ui.setWorkingIndicator({
-      frames: GLYPHS.map((glyph) => ctx.ui.theme.fg("accent", glyph)),
-      intervalMs: 120,
-    });
-    finishedTokens = streamedChars = thoughtMs = 0;
-    thinkingSince = undefined;
+    showGlyph(ctx);
     startedAt = Date.now();
     let shown = "";
-    const update = () => {
+    update = () => {
       const { theme } = ctx.ui;
       const tokens = finishedTokens + Math.round(streamedChars / CHARS_PER_TOKEN);
       const thinking = thinkingStatus();
-      const parts = [theme.fg("dim", formatElapsed(Date.now() - startedAt))];
+      const parts = [theme.fg("dim", formatElapsed(elapsed()))];
       if (tokens) parts.push(theme.fg("dim", `↓ ${formatTokens(tokens)} tokens`));
       // Tool output is the shade between dim and plain text in most themes.
       if (thinking)
         parts.push(theme.fg(thinkingSince === undefined ? "dim" : "toolOutput", thinking));
       const details =
         theme.fg("dim", "(") + parts.join(theme.fg("dim", " · ")) + theme.fg("dim", ")");
-      const message = `${theme.fg("accent", "Working…")} ${details}`;
+      const status =
+        waitingSince === undefined
+          ? theme.fg("accent", "Working…")
+          : theme.fg("warning", "Waiting for you");
+      const message = `${status} ${details}`;
       if (message !== shown) ctx.ui.setWorkingMessage(message);
       shown = message;
     };
     update();
     timer = setInterval(update, 250);
+  });
+  pi.on("ui_prompt_start", (_event, ctx) => {
+    if (!timer) return;
+    waitingSince ??= Date.now();
+    showGlyph(ctx);
+    update();
+  });
+  pi.on("ui_prompt_end", (_event, ctx) => {
+    if (!timer || waitingSince === undefined) return;
+    waitedMs += Date.now() - waitingSince;
+    waitingSince = undefined;
+    showGlyph(ctx);
+    update();
   });
   pi.on("message_start", ({ message }) => {
     if (message.role !== "assistant") return;
@@ -96,7 +123,7 @@ export function registerWorkingIndicator(pi: ExtensionAPI): void {
     if (!timer) return;
     stop();
     ctx.ui.setWorkingMessage();
-    const ms = Date.now() - startedAt;
+    const ms = elapsed();
     if (ctx.hasUI && !aborted && ms >= LONG_RUN_MS) pi.appendEntry(DURATION_ENTRY, { ms });
   });
   // Custom entries are saved with the session but never sent to the model.

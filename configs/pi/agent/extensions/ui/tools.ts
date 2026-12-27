@@ -35,6 +35,7 @@ export type Presenter = {
 
 const PREVIEW_LINES = 4;
 const DIFF_PREVIEW_LINES = 24;
+const WRITE_PREVIEW_LINES = 10;
 const CALL_PREVIEW_LINES = 6;
 
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
@@ -70,9 +71,13 @@ export function preview<T extends Line>(
 export function outputBody(result: Result, view: View): string[] {
   const lines = outputLines(result.content);
   const shown = view.expanded ? lines : lines.filter((line) => line.trim());
-  const color = view.isError ? "error" : "toolOutput";
+  // Tools end a failure with what went wrong, such as the exit code.
+  const colorOf = (line: string, index: number) => {
+    if (view.isError && index === shown.length - 1) return "error";
+    return line === "(no output)" ? "dim" : "toolOutput";
+  };
   return preview(
-    shown.map((line) => view.theme.fg(color, line)),
+    shown.map((line, index) => view.theme.fg(colorOf(line, index), line)),
     PREVIEW_LINES,
     view,
     view.isPartial || view.isError ? "end" : "start",
@@ -86,8 +91,7 @@ function summaryBody(result: Result, view: View, summary: string, full: () => st
   return view.expanded ? [head, ...full()] : [head];
 }
 
-function highlighted(content: string, path: string, theme: Theme): string[] {
-  const lines = plainLines(content);
+function highlighted(lines: string[], path: string, theme: Theme): string[] {
   const language = getLanguageFromPath(path);
   return language
     ? highlightCode(lines.join("\n"), language)
@@ -154,7 +158,7 @@ const read: Presenter = {
       isImage ? "Read image" : `Read ${plural(count, "line")}`,
       () =>
         highlighted(
-          result.content.map((block) => block.text ?? "").join("\n"),
+          plainLines(result.content.map((block) => block.text ?? "").join("\n")),
           pathOf(view.args),
           view.theme,
         ),
@@ -176,10 +180,20 @@ const write: Presenter = {
       ? plural(plainLines(text(args.content)).length, "line")
       : undefined,
   body(result, view) {
-    const content = text(view.args.content);
-    return summaryBody(result, view, `Wrote ${plural(plainLines(content).length, "line")}`, () =>
-      highlighted(content, pathOf(view.args), view.theme),
+    if (view.isError || view.isPartial) return outputBody(result, view);
+    const { theme, expanded } = view;
+    const lines = plainLines(text(view.args.content));
+    if (lines.length === 1 && !lines[0]) return [theme.fg("toolOutput", "Wrote an empty file")];
+    // Only the lines that can be shown need colors. One more than the limit is never hidden.
+    const shown = expanded ? lines : lines.slice(0, WRITE_PREVIEW_LINES + 1);
+    const width = String(shown.length).length;
+    const numbered = highlighted(shown, pathOf(view.args), theme).map(
+      (line, index) => theme.fg("toolDiffContext", `${String(index + 1).padStart(width)} `) + line,
     );
+    return [
+      theme.fg("toolOutput", `Wrote ${plural(lines.length, "line")}`),
+      ...preview([...numbered, ...lines.slice(shown.length)], WRITE_PREVIEW_LINES, view),
+    ];
   },
 };
 

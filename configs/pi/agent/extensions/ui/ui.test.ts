@@ -7,7 +7,7 @@ import { Lines, Marked } from "./components.ts";
 import { changedWords, diffLines } from "./diff.ts";
 import { PromptEditor } from "./editor.ts";
 import { toolRow } from "./rows.ts";
-import { mainArgument } from "./tools.ts";
+import { mainArgument, presenters } from "./tools.ts";
 import { formatElapsed, formatTokens, registerWorkingIndicator } from "./working.ts";
 
 const theme = { fg: (_color: string, text: string) => text, bold: (text: string) => text } as never;
@@ -92,11 +92,40 @@ test("file tools summarize, with paths relative to the session", () => {
   assert.deepEqual(draw("write", { args: { path: "a.xyz", content: "a\n" }, output: "ok" }), [
     " ● Write(a.xyz)",
     "   ⎿  Wrote 1 line",
+    "      1 a",
   ]);
   assert.equal(
     draw("read", { args: { path: "gone" }, output: "ENOENT", isError: true })[1],
     "   ⎿  ENOENT",
   );
+});
+
+test("written files show their first lines, numbered", () => {
+  const write = (content: string, state = {}) =>
+    draw("write", { args: { path: "a.xyz", content }, output: "ok", ...state }).slice(1);
+  const lines = write("a\n".repeat(9) + "\n".repeat(20) + "end");
+  assert.equal(lines[0], "   ⎿  Wrote 30 lines");
+  assert.equal(lines[1], "       1 a");
+  assert.deepEqual(lines.slice(-2), ["      10", "      … +20 lines (ctrl+o to expand)"]);
+  assert.equal(write("a\n".repeat(11)).at(-1), "      11 a");
+  assert.equal(write("a\n".repeat(30), { expanded: true }).at(-1), "      30 a");
+  assert.deepEqual(write(""), ["   ⎿  Wrote an empty file"]);
+  assert.deepEqual(write("a", { isError: true }), ["   ⎿  ok"]);
+});
+
+test("only the last line of a failure is red", () => {
+  const colors = { fg: (color: string, text: string) => `<${color}>${text}` };
+  const paint = (output: string, isError: boolean) =>
+    presenters.bash!.body({ content: [{ type: "text", text: output }] }, {
+      args: {},
+      theme: colors,
+      isError,
+    } as never);
+  assert.deepEqual(paint("log\n\nCommand exited with code 1", true), [
+    "<toolOutput>log",
+    "<error>Command exited with code 1",
+  ]);
+  assert.deepEqual(paint("(no output)", false), ["<dim>(no output)"]);
 });
 
 test("codemode lists nested calls and hides its header", () => {
@@ -276,8 +305,15 @@ test("the working message shows time, tokens and thinking", () => {
     emit("agent_start");
     emit("message_start", { message });
     assert.equal(after(1000), "Working… (34s · ↓ 10.5k tokens)");
+    // Time spent on a prompt is the user's, not the agent's.
+    emit("ui_prompt_start");
+    assert.equal(after(60_000), "Waiting for you (34s · ↓ 10.5k tokens)");
+    emit("ui_prompt_end");
+    assert.equal(shown, "Working… (34s · ↓ 10.5k tokens)");
     emit("agent_settled", { aborted: false });
     assert.equal(after(5000), undefined);
+    emit("ui_prompt_start");
+    assert.equal(shown, undefined);
     assert.deepEqual(entries, [{ ms: 34_000 }]);
     const drawEntry = (data?: object) => renderEntry!({ data }, {}, theme)?.render(40);
     assert.deepEqual(drawEntry({ ms: 66_000 }), [" ✻ Worked for 1m 6s"]);
@@ -303,4 +339,5 @@ test("helpers", () => {
   assert.equal(mainArgument("{}"), "");
   assert.equal(formatElapsed(59_999), "59s");
   assert.equal(formatElapsed(61_000), "1m 1s");
+  assert.equal(formatElapsed(75 * 60_000 + 3000), "1h 15m");
 });
