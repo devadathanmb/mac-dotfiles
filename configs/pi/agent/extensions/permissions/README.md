@@ -20,6 +20,7 @@ and asks you to approve it. Approving leaves plan mode, and the model starts on 
 also ask, unless their server marks them as read-only.
 
 - `index.ts`: the modes, their commands, and the check before each tool call.
+- `prompt.ts`: the question shown for approvals, in the theme's colors.
 - `plan.ts`: the plan tool and rules.
 - `secrets.ts`: the secret paths, and how commands and file tools are matched to them.
   Keep them in step with `permissions.deny` in `configs/claude/settings.json`.

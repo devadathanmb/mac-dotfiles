@@ -1,5 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { PLAN_RULES, PLAN_TOOL, planTool } from "./plan.ts";
+import { choose } from "./prompt.ts";
 import { changesInCommand } from "./readonly.ts";
 import { risksInCommand } from "./risks.ts";
 import { secretInCommand, secretInPath } from "./secrets.ts";
@@ -158,12 +159,28 @@ export default function (pi: ExtensionAPI) {
         reason: `${summary} needs the user's approval, and no user is available to ask.`,
       };
 
-    const question = mode === "plan" ? "Plan mode is read-only. Allow" : "Allow";
+    const planning = mode === "plan";
+    const isCommand = typeof input.command === "string";
     const detail = revealed(String(input.command ?? JSON.stringify(input, null, 2)));
-    const choice = await ctx.ui.select(
-      `${question} ${summary}?\n\n${detail}`,
-      [ALLOW_ONCE, ALLOW_SESSION, DENY],
-      { blockedKind: "permission" },
+    const choice = await choose(
+      ctx,
+      {
+        title: isCommand ? "Run this command?" : "Use this tool?",
+        color: "warning",
+        reason: {
+          text: planning ? "Plan mode is read-only. This may change something:" : "This is risky:",
+          subject: summary,
+        },
+        code: { text: detail, language: isCommand ? "bash" : "json" },
+        choices: [
+          { label: ALLOW_ONCE, color: "success" },
+          { label: ALLOW_SESSION, color: "success" },
+          { label: DENY, color: "error" },
+        ],
+      },
+      {
+        plainTitle: `${planning ? "Plan mode is read-only. Allow" : "Allow"} ${summary}?\n\n${detail}`,
+      },
     );
     if (choice === ALLOW_SESSION) for (const name of concerns) allowed.add(key(name));
     if (choice !== ALLOW_ONCE && choice !== ALLOW_SESSION)

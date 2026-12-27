@@ -6,6 +6,7 @@ import {
 import { Container, Markdown, Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import type { Mode } from "./index.ts";
+import { choose } from "./prompt.ts";
 
 export const PLAN_TOOL = "present_plan";
 
@@ -58,10 +59,18 @@ export function planTool(
           "No user is available to approve the plan. Reply with it and stop.",
         );
 
-      const choice = await ctx.ui.select(
-        "Implement this plan?",
-        [IMPLEMENT, IMPLEMENT_ASKING, REVISE],
-        { blockedKind: "permission", signal },
+      const choice = await choose(
+        ctx,
+        {
+          title: "Implement this plan?",
+          color: "accent",
+          choices: [
+            { label: IMPLEMENT, color: "success" },
+            { label: IMPLEMENT_ASKING, color: "success" },
+            { label: REVISE, color: "warning" },
+          ],
+        },
+        { signal },
       );
       if (choice === IMPLEMENT || choice === IMPLEMENT_ASKING) {
         setMode(choice === IMPLEMENT ? "bypass" : "ask", ctx);
