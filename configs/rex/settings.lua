@@ -35,7 +35,7 @@ local values = {
 
   -- Tabs: above the panes
   { "interface.toolbar.layout", "above" },
-  { "interface.tabs.color", "always" },
+  { "interface.tabs.color", "active_tabs" },
   { "interface.tabs.shell_icon_theme", "default" },
   { "interface.tabs.count", 3 },
 

@@ -18,7 +18,7 @@ palette = 12=#91cbff
 palette = 13=#dbb7ff
 palette = 14=#56d4dd
 palette = 15=#ffffff
-background = #090c10
+background = #040912
 foreground = #d6dbe0
 cursor-color = #264a80
 cursor-text = #b1f7ff
