@@ -17,3 +17,4 @@ source ~/.config/fish/custom/options.fish
 source ~/.config/fish/custom/aliases/general.fish
 source ~/.config/fish/custom/functions/git.fish
 source ~/.config/fish/custom/external_tool_configs.fish
+source ~/.config/fish/custom/rex.fish

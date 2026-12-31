@@ -23,6 +23,7 @@
     ~/.config/gh: configs/gh
     ~/.config/zsh: configs/zsh
     ~/.config/ghostty: configs/ghostty
+    ~/.config/rex: configs/rex
     ~/.config/herdr-app/keys.json: configs/herdr-app/keys.json
     ~/.config/herdr-app/settings.json: configs/herdr-app/settings.json
     ~/.config/herdr-app/layouts/mac-dots.json: configs/herdr-app/layouts/mac-dots.json

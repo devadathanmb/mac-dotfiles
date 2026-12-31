@@ -25,6 +25,7 @@ paper
 protonvpn
 raspberry-pi-imager
 raycast
+rex-app
 snapzy
 stats
 tailscale-app
