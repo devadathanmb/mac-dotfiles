@@ -12,7 +12,7 @@ local values = {
   { "terminal.advanced_fonts.ligatures", true },
 
   -- Colors: the theme is imported below and tints the interface. The black
-  -- terminal background comes from configs/fish/custom/rex.fish.
+  -- terminal background comes from configs/fish/conf.d/00-rex.fish.
   { "interface.appearance.scheme", "dark" },
   -- Glass turns the theme's tint gray.
   { "interface.appearance.style", "classic" },

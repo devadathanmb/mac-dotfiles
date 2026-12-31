@@ -1,15 +1,18 @@
-# The following lines were added by Docker Desktop to add commands to your PATH.
-export PATH="$PATH:/Users/devadathan.mb/.docker/bin"
-# End of Docker Desktop section.
+# Tide starts a noninteractive Fish for each prompt. It inherits the
+# initialized environment and restores the parent PATH before rendering.
+if not status is-interactive; and set -q _tide_status
+    return
+end
 
-# Fish behavior
-set -g fish_greeting
-fish_vi_key_bindings
-# Bind ctrl-l to clear screen + scrollback (works in all vi modes).
-# cmd-k in Herdr sends ctrl-l (\f), so this fires for both.
-bind --mode insert \f clear_scrollback
-bind --mode default \f clear_scrollback
-bind --mode visual \f clear_scrollback
+fish_add_path --global --path --append ~/.docker/bin
+
+if status is-interactive
+    set -g fish_greeting
+    set -g fish_key_bindings fish_vi_key_bindings
+    for mode in insert default visual
+        bind --mode $mode \f clear_scrollback
+    end
+end
 
 # Load custom configuration
 source ~/.config/fish/custom/env.fish
@@ -17,4 +20,3 @@ source ~/.config/fish/custom/options.fish
 source ~/.config/fish/custom/aliases/general.fish
 source ~/.config/fish/custom/functions/git.fish
 source ~/.config/fish/custom/external_tool_configs.fish
-source ~/.config/fish/custom/rex.fish

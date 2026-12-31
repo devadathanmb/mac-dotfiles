@@ -1,7 +1,7 @@
 # Ghostty's "GitHub Dark High Contrast" with the overrides from configs/ghostty/config,
 # except for two colors that Rex also uses for its interface: the background tints the
 # tab bar, and the cursor color highlights the selected row in the command palette.
-# configs/fish/custom/rex.fish sets both back to Ghostty's in the terminal itself.
+# configs/fish/conf.d/00-rex.fish sets both back to Ghostty's in the terminal itself.
 palette = 0=#1c2128
 palette = 1=#ff9492
 palette = 2=#26cd4d

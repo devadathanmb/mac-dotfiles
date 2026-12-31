@@ -1,3 +1,4 @@
+# Run before plugins and config.fish to minimize the navy flash on new tabs.
 # Rex colors its interface from the theme's background and cursor, so configs/rex
 # uses a near-black navy and a deep blue there. Give the terminal itself Ghostty's black background
 # and blue cursor instead. Repeat at every prompt because full-screen programs can
