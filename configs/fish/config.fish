@@ -9,8 +9,10 @@ fish_add_path --global --path --append ~/.docker/bin
 if status is-interactive
     set -g fish_greeting
     set -g fish_key_bindings fish_vi_key_bindings
+    # ctrl-l keeps Fish's default: clear the screen and keep the scrollback.
+    # ctrl-alt-k also erases the scrollback. Herdr sends it for cmd-k.
     for mode in insert default visual
-        bind --mode $mode \f clear_scrollback
+        bind --mode $mode ctrl-alt-k clear_scrollback
     end
 end
 

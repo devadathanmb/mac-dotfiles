@@ -23,6 +23,7 @@ for key, direction in pairs(directions) do
   rex.bind("ctrl+cmd+" .. direction, "pane.resize", { direction = direction })
 end
 rex.bind("ctrl+cmd+=", "pane.balance")
+rex.bind("cmd+j", "pane.focus_next")
 
 -- Sessions (Herdr's spaces)
 rex.bind("cmd+alt+]", "session.next")

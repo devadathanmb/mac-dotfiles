@@ -17,7 +17,8 @@
     "ctrl-cmd-l": "pane.resize:right",
     "cmd-m": "window.minimize",
     "cmd-t": "tab.new",
-    "cmd-w": "tab.close",
+    "cmd-w": "pane.close",
+    "cmd-alt-w": "tab.close",
     "ctrl-tab": "tab.next",
     "ctrl-shift-tab": "tab.prev",
     "cmd-shift-]": "tab.next",
@@ -34,7 +35,6 @@
     "cmd-,": "app.settings",
     "cmd-d": "pane.split:right",
     "cmd-shift-d": "pane.split:down",
-    "cmd-shift-w": "pane.close",
     "cmd-shift-enter": "pane.zoom",
     "cmd-alt-left": "pane.go:left",
     "cmd-alt-right": "pane.go:right",
@@ -87,6 +87,6 @@
     "cmd-left": "send:\u0001",
     "cmd-right": "send:\u0005",
     "cmd-backspace": "send:\u0015",
-    "cmd-k": "send:\u000c"
+    "cmd-k": "send:\u001b\u000b"
   }
 }
